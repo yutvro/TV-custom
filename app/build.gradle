@@ -57,7 +57,7 @@ android {
 
     signingConfigs {
         release {
-            storeFile file(localProps['storeFile'])
+            storeFile rootProject.file(localProps['storeFile'])
             keyAlias localProps['keyAlias']
             keyPassword localProps['storePassword']
             storePassword localProps['storePassword']

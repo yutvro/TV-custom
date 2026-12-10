@@ -15,7 +15,7 @@ import androidx.media3.common.TrackSelectionOverride;
 import androidx.media3.common.util.NullableType;
 import androidx.media3.common.util.UnstableApi;
 import androidx.media3.exoplayer.ExoPlayer;
-import java.util.function.Function;
+import com.google.common.base.Function;
 
 @UnstableApi
 public final class PreloadAudioTrackSelection {

@@ -281,6 +281,13 @@ def main() -> None:
     )
     replace_once(
         mpv_player,
+        "import androidx.media3.common.Player;\n",
+        "import androidx.media3.common.Player;\n"
+        "import androidx.media3.common.audio.AudioEffectParameters;\n",
+        "MpvPlayer AudioEffectParameters import",
+    )
+    replace_once(
+        mpv_player,
         "import androidx.media3.common.util.Util;\n",
         "import androidx.media3.common.audio.PlaybackPcmCapture;\n"
         "import androidx.media3.common.text.CueGroup;\n"
@@ -392,6 +399,12 @@ def main() -> None:
           onCompleted) {
     return addSubtitle(subtitle);
   }
+
+  public boolean setAudioEffectParameters(AudioEffectParameters parameters) {
+    return false;
+  }
+
+  public void setSubtitleOutputVisibility(boolean primaryVisible, boolean secondaryVisible) {}
 """,
         "MpvPlayer subtitle/passthrough/capture APIs",
     )

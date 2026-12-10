@@ -153,7 +153,6 @@ def main() -> None:
         "import androidx.media3.common.util.Util;\n",
         "import androidx.media3.common.audio.PlaybackPcmCapture;\n"
         "import androidx.media3.common.text.CueGroup;\n"
-        "import androidx.media3.common.util.Consumer;\n"
         "import androidx.media3.common.util.NullableType;\n"
         "import androidx.media3.common.util.Util;\n"
         "import androidx.media3.exoplayer.text.SubtitleTrackInfo;\n",
@@ -202,12 +201,14 @@ def main() -> None:
   }
 
   public Runnable observeSubtitleText(
-      TrackSelectionOverride selection, Consumer<String> listener) {
+      TrackSelectionOverride selection,
+      androidx.media3.common.util.Consumer<String> listener) {
     return () -> {};
   }
 
   public Runnable observeBitmapSubtitleOutput(
-      TrackSelectionOverride selection, Consumer<CueGroup> listener) {
+      TrackSelectionOverride selection,
+      androidx.media3.common.util.Consumer<CueGroup> listener) {
     return () -> {};
   }
 
@@ -226,7 +227,8 @@ def main() -> None:
 
   public boolean addSubtitleUnselected(
       MediaItem.SubtitleConfiguration subtitle,
-      Consumer<@NullableType TrackSelectionOverride> onCompleted) {
+      androidx.media3.common.util.Consumer<@NullableType TrackSelectionOverride>
+          onCompleted) {
     return false;
   }
 
@@ -255,11 +257,10 @@ def main() -> None:
 
   public boolean addSubtitle(
       MediaItem.SubtitleConfiguration subtitle,
-      Consumer<@NullableType TrackSelectionOverride> onCompleted) {
+      androidx.media3.common.util.Consumer<@NullableType TrackSelectionOverride>
+          onCompleted) {
     return addSubtitle(subtitle);
   }
-
-  public void setVideoEqualizer(MpvVideoEqualizer equalizer) {}
 """,
         "MpvPlayer subtitle/passthrough/capture APIs",
     )

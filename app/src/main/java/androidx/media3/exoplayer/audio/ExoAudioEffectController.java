@@ -39,12 +39,17 @@ public final class ExoAudioEffectController {
       return inputAudioFormat;
     }
 
+    // 直通：把输入原样写到输出。之前这里是空实现，会把全部音频吃掉，
+    // 导致 Exo 全程无声，且音频时钟不走、视频也不出帧（黑屏）。
     @Override
     public void queueInput(ByteBuffer inputBuffer) {
-    }
-
-    @Override
-    protected void onQueueEndOfStream() {
+      int remaining = inputBuffer.remaining();
+      if (remaining == 0) {
+        return;
+      }
+      ByteBuffer outputBuffer = replaceOutputBuffer(remaining);
+      outputBuffer.put(inputBuffer);
+      outputBuffer.flip();
     }
   }
 }

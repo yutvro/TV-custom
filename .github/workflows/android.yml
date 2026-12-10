@@ -8,42 +8,368 @@ on:
 permissions:
   contents: read
 
+env:
+  MEDIA3_REF: 3c2cbe8ac742c2fe15eff52f03eeb3b1b648848d
+  MEDIA3_ASS_REF: 9dae39e9689ee305c83f94bd11cf3bcecb9d6171
+  MEDIA3_SHIMS_REF: 953331b008e53a64e8710728d4cbc2e3ef53d8f3
+
 jobs:
   build:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-22.04
+    timeout-minutes: 300
     steps:
       - uses: actions/checkout@v4
 
-      - name: Set up JDK 21 (JetBrains)
-        uses: actions/setup-java@v5
+      - name: Restore compiled Media3 libraries
+        id: media3-cache
+        uses: actions/cache@v4
         with:
-          distribution: jetbrains
+          path: media3-aars
+          key: media3-aars-v3-${{ env.MEDIA3_REF }}-${{ env.MEDIA3_ASS_REF }}-${{ env.MEDIA3_SHIMS_REF }}
+
+      - name: Use saved Media3 libraries
+        if: steps.media3-cache.outputs.cache-hit == 'true'
+        run: |
+          set -euo pipefail
+          mkdir -p app/libs
+          cp -a media3-aars/. app/libs/
+          test -f app/libs/lib-ui-release.aar
+          test -f app/libs/lib-mpvplayer-release.aar
+          test -f app/libs/lib-decoder-ffmpeg-release.aar
+          test -f app/libs/lib-exoplayer-libass-release.aar
+          find app/libs -maxdepth 1 -type f -name 'lib-*-release.aar' -print | sort
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
           java-version: '21'
 
       - name: Set up Android SDK
         uses: android-actions/setup-android@v3
         with:
-          packages: 'platforms;android-37.0 build-tools;37.0.0 platform-tools'
+          packages: 'platforms;android-37.0 build-tools;37.0.0 platform-tools ndk;29.0.14206865 cmake;3.22.1 cmake;4.1.2'
           accept-android-sdk-licenses: true
 
-      - name: Generate test signing keystore
+      - name: Symlink android-37 platform dir
         run: |
-          keytool -genkeypair -v \
-            -keystore test.keystore \
-            -alias testkey \
-            -keyalg RSA -keysize 2048 -validity 3650 \
-            -storepass test1234 -keypass test1234 \
-            -dname "CN=Test, OU=Test, O=Test, L=Test, ST=Test, C=CN"
-          printf 'sdk.dir=%s\nstoreFile=%s/test.keystore\nkeyAlias=testkey\nkeyPassword=test1234\nstorePassword=test1234\n' "$ANDROID_HOME" "$GITHUB_WORKSPACE" > local.properties
-          cat local.properties | sed 's/=.*/=***/'
+          SDK="${ANDROID_SDK_ROOT:-$ANDROID_HOME}"
+          if [ -d "$SDK/platforms/android-37.0" ] && [ ! -e "$SDK/platforms/android-37" ]; then
+            ln -s android-37.0 "$SDK/platforms/android-37"
+          fi
+          ls "$SDK/platforms"
 
-      - name: Grant execute permission for gradlew
-        run: chmod +x gradlew
+      - name: Install native build tools
+        if: steps.media3-cache.outputs.cache-hit != 'true'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y python3.10 python3.10-dev python3.10-venv autoconf automake autopoint gettext gperf libtool ninja-build pkg-config
+
+      - name: Checkout Media3 source
+        if: steps.media3-cache.outputs.cache-hit != 'true'
+        uses: actions/checkout@v4
+        with:
+          repository: ciweihaha/media
+          ref: ${{ env.MEDIA3_REF }}
+          path: media3
+          fetch-depth: 1
+
+      - name: Use GitHub mirrors for libass submodules
+        if: steps.media3-cache.outputs.cache-hit != 'true'
+        run: |
+          git config --global url."https://github.com/fontconfig/fontconfig".insteadOf https://gitlab.freedesktop.org/fontconfig/fontconfig
+          git config --global url."https://github.com/freetype/freetype".insteadOf https://gitlab.freedesktop.org/freetype/freetype
+
+      - name: Checkout Media3 libass source
+        if: steps.media3-cache.outputs.cache-hit != 'true'
+        uses: actions/checkout@v4
+        with:
+          repository: ciweihaha/media
+          ref: ${{ env.MEDIA3_ASS_REF }}
+          path: media3-ass
+          fetch-depth: 1
+          submodules: recursive
+
+      - name: Checkout Media3 shim scripts
+        if: steps.media3-cache.outputs.cache-hit != 'true'
+        uses: actions/checkout@v4
+        with:
+          repository: ciweihaha/TV
+          ref: ${{ env.MEDIA3_SHIMS_REF }}
+          path: ciwei
+          fetch-depth: 1
+          sparse-checkout: scripts/media3-stubs
+          sparse-checkout-cone-mode: true
+
+      - name: Restore unified FFmpeg libs and libmpv.so
+        if: steps.media3-cache.outputs.cache-hit != 'true'
+        run: |
+          set -euo pipefail
+          APK_DIR="$RUNNER_TEMP/tv-runtime-587"
+          mkdir -p "$APK_DIR"
+          download_asset() {
+            local url="$1" fallback="$2" out="$3"
+            if curl --fail --location --retry 3 --retry-all-errors \
+                --connect-timeout 20 --max-time 600 "$url" --output "$out"; then
+              return 0
+            fi
+            echo "Direct download failed for $out, trying the jsDelivr mirror..."
+            curl --fail --location --retry 3 --retry-all-errors \
+              --connect-timeout 20 --max-time 600 \
+              "$fallback" \
+              --output "$out"
+          }
+          download_asset "https://raw.githubusercontent.com/ciweihaha/TV-runtime/main/build/mobile-arm64_v8a.apk" "https://cdn.jsdelivr.net/gh/ciweihaha/TV-runtime@main/build/mobile-arm64_v8a.apk" "$APK_DIR/mobile-arm64_v8a.apk"
+          download_asset "https://raw.githubusercontent.com/ciweihaha/TV-runtime/main/build/mobile-armeabi_v7a.apk" "https://cdn.jsdelivr.net/gh/ciweihaha/TV-runtime@main/build/mobile-armeabi_v7a.apk" "$APK_DIR/mobile-armeabi_v7a.apk"
+          download_asset "https://raw.githubusercontent.com/ciweihaha/TV-runtime/main/module/runtime-mpv-1.1.1-arm64-v8a.apk" "https://cdn.jsdelivr.net/gh/ciweihaha/TV-runtime@main/module/runtime-mpv-1.1.1-arm64-v8a.apk" "$APK_DIR/runtime-mpv-1.1.1-arm64-v8a.apk"
+          download_asset "https://raw.githubusercontent.com/ciweihaha/TV-runtime/main/module/runtime-mpv-1.1.1-armeabi-v7a.apk" "https://cdn.jsdelivr.net/gh/ciweihaha/TV-runtime@main/module/runtime-mpv-1.1.1-armeabi-v7a.apk" "$APK_DIR/runtime-mpv-1.1.1-armeabi-v7a.apk"
+          sha256sum "$APK_DIR"/*.apk
+          for pair in "arm64-v8a:mobile-arm64_v8a.apk:runtime-mpv-1.1.1-arm64-v8a.apk" "armeabi-v7a:mobile-armeabi_v7a.apk:runtime-mpv-1.1.1-armeabi-v7a.apk"; do
+            abi="${pair%%:*}"; rest="${pair#*:}"; apk="${rest%%:*}"; mpvapk="${rest##*:}"
+            ffdir="media3/libraries/decoder_ffmpeg/src/main/jniLibs/$abi"
+            mpvdir="media3/libraries/mpvplayer/src/main/jniLibs/$abi"
+            mkdir -p "$ffdir" "$mpvdir"
+            rm -f "$ffdir"/libavcodec.so "$ffdir"/libavdevice.so "$ffdir"/libavfilter.so "$ffdir"/libavformat.so "$ffdir"/libavutil.so "$ffdir"/libswresample.so "$ffdir"/libswscale.so
+            unzip -o -j "$APK_DIR/$apk" "lib/$abi/libffmpeg.so" -d "$ffdir"
+            if unzip -l "$APK_DIR/$apk" "lib/$abi/libffmpegDoviJNI.so" | grep -q libffmpegDoviJNI.so; then
+              unzip -o -j "$APK_DIR/$apk" "lib/$abi/libffmpegDoviJNI.so" -d "$ffdir"
+            fi
+            unzip -o -j "$APK_DIR/$mpvapk" "lib/$abi/libmpv.so" "lib/$abi/libplayer.so" -d "$mpvdir"
+            echo "== $abi =="; ls -la "$ffdir" "$mpvdir"
+          done
+
+      - name: Patch decoder-ffmpeg CMake to link unified libffmpeg.so
+        if: steps.media3-cache.outputs.cache-hit != 'true'
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          from pathlib import Path
+          path = Path("media3/libraries/decoder_ffmpeg/src/main/jni/CMakeLists.txt")
+          text = path.read_text(encoding="utf-8")
+          old_loop = '''foreach(ffmpeg_lib avutil swresample avcodec avformat)
+              set(ffmpeg_lib_filename lib${ffmpeg_lib}.so)
+              set(ffmpeg_lib_file_path ${ffmpeg_binaries}/${ffmpeg_lib_filename})
+              if(NOT EXISTS "${ffmpeg_lib_file_path}")
+                  message(FATAL_ERROR
+                          "Missing FFmpeg library for ${ANDROID_ABI}: ${ffmpeg_lib_file_path}")
+              endif()
+              add_library(
+                      ${ffmpeg_lib}
+                      SHARED
+                      IMPORTED)
+              set_target_properties(
+                      ${ffmpeg_lib} PROPERTIES
+                      IMPORTED_LOCATION
+                      ${ffmpeg_lib_file_path})
+          endforeach()'''
+          new_loop = '''# Official builds link the JNI wrapper against the unified
+          # libffmpeg.so (the split libav*.so files are link-only inputs for the
+          # stock build and the app rejects them in the AAR). The unified
+          # library is staged into jniLibs by the workflow before this build.
+          set(ffmpeg_lib_file_path ${ffmpeg_binaries}/libffmpeg.so)
+          if(NOT EXISTS "${ffmpeg_lib_file_path}")
+              message(FATAL_ERROR
+                      "Missing FFmpeg library for ${ANDROID_ABI}: ${ffmpeg_lib_file_path}")
+          endif()
+          add_library(
+                  ffmpeg
+                  SHARED
+                  IMPORTED)
+          set_target_properties(
+                  ffmpeg PROPERTIES
+                  IMPORTED_LOCATION
+                  ${ffmpeg_lib_file_path})'''
+          assert old_loop in text, "CMakeLists foreach block not found, refusing to patch blindly"
+          text = text.replace(old_loop, new_loop)
+          old_link = '''target_link_libraries(ffmpegJNI
+                                PRIVATE android
+                                PRIVATE swresample
+                                PRIVATE avcodec
+                                PRIVATE avformat
+                                PRIVATE avutil'''
+          new_link = '''target_link_libraries(ffmpegJNI
+                                PRIVATE android
+                                PRIVATE ffmpeg'''
+          assert old_link in text, "CMakeLists target_link_libraries block not found"
+          text = text.replace(old_link, new_link)
+          path.write_text(text, encoding="utf-8")
+          print("patched", path)
+          PY
+
+      - name: Install Media3 private-API shims
+        if: steps.media3-cache.outputs.cache-hit != 'true'
+        run: python3 ciwei/scripts/media3-stubs/install.py --media3 media3 --media3-ass media3-ass
+
+      - name: Add playback APIs missing from this Media3 pin
+        if: steps.media3-cache.outputs.cache-hit != 'true'
+        run: python3 scripts/media3-extra/patch.py media3 media3-ass
+
+      - name: Pre-download the Media3 Gradle distribution
+        if: steps.media3-cache.outputs.cache-hit != 'true'
+        run: |
+          set -euo pipefail
+          download_gradle() {
+            local file="$1" out="$2"
+            local urls=(
+              "https://services.gradle.org/distributions/$file"
+              "https://mirrors.cloud.tencent.com/gradle/$file"
+            )
+            for url in "${urls[@]}"; do
+              echo "Trying $url ..."
+              if curl --fail --location --retry 3 --retry-all-errors --retry-delay 10 \
+                  --connect-timeout 20 --max-time 900 \
+                  --speed-limit 10000 --speed-time 30 -C - \
+                  "$url" --output "$out"; then
+                return 0
+              fi
+              echo "Download failed from $url"
+              rm -f "$out"
+            done
+            echo "::error::Could not download $file from any mirror"
+            return 1
+          }
+          GRADLE_ZIP="$RUNNER_TEMP/gradle-9.1.0-all.zip"
+          GRADLE_HOME="$RUNNER_TEMP/gradle-9.1.0"
+          download_gradle "gradle-9.1.0-all.zip" "$GRADLE_ZIP"
+          unzip -q -o "$GRADLE_ZIP" -d "$GRADLE_HOME"
+          "$GRADLE_HOME/gradle-9.1.0/bin/gradle" --version
+          echo "GRADLE_BIN=$GRADLE_HOME/gradle-9.1.0/bin/gradle" >> "$GITHUB_ENV"
+
+      - name: Prefer Google Maven mirror for dependency downloads
+        run: |
+          set -euo pipefail
+          mkdir -p "$HOME/.gradle/init.d"
+          cat > "$HOME/.gradle/init.d/maven-mirror.init.gradle" <<'EOF'
+          gradle.beforeProject { project ->
+            if (project.gradle.rootProject.name == 'TV') {
+              return
+            }
+            project.repositories {
+              maven { url = "https://maven-central.storage-download.googleapis.com/maven2" }
+            }
+          }
+          settingsEvaluated { settings ->
+            settings.dependencyResolutionManagement {
+              repositories {
+                maven { url = "https://maven-central.storage-download.googleapis.com/maven2" }
+              }
+            }
+          }
+          EOF
+
+      - name: Build Media3 AARs
+        if: steps.media3-cache.outputs.cache-hit != 'true'
+        env:
+          GRADLE_OPTS: "-Dorg.gradle.internal.http.connectionTimeout=120000 -Dorg.gradle.internal.http.socketTimeout=120000"
+          ANDROID_NDK_HOME: ${{ env.ANDROID_HOME }}/ndk/29.0.14206865
+        run: |
+          set -euo pipefail
+          chmod +x media3/gradlew media3-ass/gradlew
+          MEDIA_TASKS=()
+          while IFS= read -r AAR || [ -n "$AAR" ]; do
+            AAR="${AAR%$'\r'}"
+            [ -n "$AAR" ] || continue
+            MODULE="${AAR%-release.aar}"
+            MEDIA_TASKS+=(":${MODULE}:assembleRelease")
+          done < media3/move.txt
+          set +e
+          set -o pipefail
+          "$GRADLE_BIN" -p media3 "${MEDIA_TASKS[@]}" --stacktrace --no-daemon 2>&1 | tee "$RUNNER_TEMP/media3.log"
+          code=$?
+          set -e
+          if [ "$code" -ne 0 ]; then
+            python3 - "$RUNNER_TEMP/media3.log" << 'PY'
+          import sys
+          text = open(sys.argv[1], errors="replace").read().replace("\r", "\n")
+          start = text.rfind("What went wrong")
+          if start < 0:
+              start = text.rfind("FAILURE:")
+          if start < 0:
+              start = max(0, len(text) - 1500)
+          snippet = " ".join(text[start:start + 6000].split())
+          open("/tmp/gradle-error.txt", "w", encoding="utf-8").write(snippet[:4000])
+          PY
+            echo "::error title=Media3::$(cat /tmp/gradle-error.txt)"
+            exit "$code"
+          fi
+          mkdir -p app/libs
+          COPIED=0
+          while IFS= read -r AAR || [ -n "$AAR" ]; do
+            AAR="${AAR%$'\r'}"
+            [ -n "$AAR" ] || continue
+            SOURCE="$(find media3 -type f -path "*/outputs/aar/$AAR" -print -quit)"
+            if [ -z "$SOURCE" ]; then
+              echo "::error::Missing Media3 AAR: $AAR"
+              exit 1
+            fi
+            cp "$SOURCE" "app/libs/$AAR"
+            COPIED=$((COPIED + 1))
+          done < media3/move.txt
+          EXPECTED="$(grep -cve '^[[:space:]]*$' media3/move.txt)"
+          [ "$COPIED" -eq "$EXPECTED" ] || {
+            echo "::error::Copied $COPIED Media3 AARs, expected $EXPECTED"
+            exit "$COPIED"
+          }
+          find app/libs -maxdepth 1 -type f -name 'lib-*-release.aar' -print | sort
+
+      - name: Build libass AAR
+        if: steps.media3-cache.outputs.cache-hit != 'true'
+        env:
+          GRADLE_OPTS: "-Dorg.gradle.internal.http.connectionTimeout=120000 -Dorg.gradle.internal.http.socketTimeout=120000"
+          ANDROID_NDK_HOME: ${{ env.ANDROID_HOME }}/ndk/29.0.14206865
+        run: |
+          set -euo pipefail
+          bash media3-ass/libraries/exoplayer_libass/src/main/jni/prepare_libass.sh
+          set +e
+          set -o pipefail
+          "$GRADLE_BIN" -p media3-ass :lib-exoplayer-libass:assembleRelease --stacktrace --no-daemon 2>&1 | tee "$RUNNER_TEMP/libass.log"
+          code=$?
+          set -e
+          if [ "$code" -ne 0 ]; then
+            python3 - "$RUNNER_TEMP/libass.log" << 'PY'
+          import sys
+          text = open(sys.argv[1], errors="replace").read().replace("\r", "\n")
+          start = text.rfind("What went wrong")
+          if start < 0:
+              start = text.rfind("FAILURE:")
+          if start < 0:
+              start = max(0, len(text) - 1500)
+          snippet = " ".join(text[start:start + 6000].split())
+          open("/tmp/gradle-error.txt", "w", encoding="utf-8").write(snippet[:4000])
+          PY
+            echo "::error title=libass::$(cat /tmp/gradle-error.txt)"
+            exit "$code"
+          fi
+          SOURCE_AAR="$(find media3-ass -type f -path '*/outputs/aar/lib-exoplayer-libass-release.aar' -print -quit)"
+          test -n "$SOURCE_AAR"
+          cp "$SOURCE_AAR" app/libs/lib-exoplayer-libass-release.aar
+          ls -la app/libs/
+
+      - name: Keep Media3 libraries for the next run
+        if: steps.media3-cache.outputs.cache-hit != 'true'
+        run: |
+          set -euo pipefail
+          mkdir -p media3-aars
+          find app/libs -maxdepth 1 -type f -name 'lib-*-release.aar' -exec cp {} media3-aars/ \;
+          test -f media3-aars/lib-ui-release.aar
+          test -f media3-aars/lib-mpvplayer-release.aar
+          test -f media3-aars/lib-decoder-ffmpeg-release.aar
+          test -f media3-aars/lib-exoplayer-libass-release.aar
+          ls -la media3-aars
+
+      - name: Generate test keystore
+        run: |
+          keytool -genkeypair -v -keystore test.keystore -alias test -keyalg RSA -keysize 2048 -validity 10000 -storepass test1234 -keypass test1234 -dname "CN=Test, OU=Test, O=Test, L=Test, ST=Test, C=CN" -noprompt
+          {
+            echo "sdk.dir=$ANDROID_HOME"
+            echo "storeFile=test.keystore"
+            echo "storePassword=test1234"
+            echo "keyAlias=test"
+            echo "keyPassword=test1234"
+          } > local.properties
+          cat local.properties
 
       - name: Build leanback debug APK
-        run: ./gradlew :app:assembleLeanbackDebug --stacktrace
-        env:
-          GRADLE_OPTS: -Dorg.gradle.daemon=false
+        run: ./gradlew :app:assembleLeanbackDebug --stacktrace --no-daemon
 
       - name: Upload APK
         uses: actions/upload-artifact@v4

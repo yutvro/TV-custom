@@ -25,7 +25,7 @@ jobs:
         uses: actions/cache@v4
         with:
           path: media3-aars
-          key: media3-aars-v3-${{ env.MEDIA3_REF }}-${{ env.MEDIA3_ASS_REF }}-${{ env.MEDIA3_SHIMS_REF }}
+          key: media3-aars-v4-${{ env.MEDIA3_REF }}-${{ env.MEDIA3_ASS_REF }}-${{ env.MEDIA3_SHIMS_REF }}-${{ hashFiles('scripts/media3-extra/patch.py') }}
 
       - name: Use saved Media3 libraries
         if: steps.media3-cache.outputs.cache-hit == 'true'

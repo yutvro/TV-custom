@@ -374,9 +374,19 @@ jobs:
       - name: Build leanback debug APK
         run: ./gradlew :app:assembleLeanbackDebug --stacktrace --no-daemon
 
-      - name: Upload APK
+      - name: Build mobile debug APK
+        run: ./gradlew :app:assembleMobileDebug --stacktrace --no-daemon
+
+      - name: Upload leanback APK
         uses: actions/upload-artifact@v4
         with:
           name: tv-leanback-debug-apk
           path: app/build/outputs/apk/leanback/debug/**/*.apk
+          if-no-files-found: error
+
+      - name: Upload mobile APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: tv-mobile-debug-apk
+          path: app/build/outputs/apk/mobile/debug/**/*.apk
           if-no-files-found: error

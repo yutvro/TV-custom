@@ -15,4 +15,12 @@
 
     <item name="episodeDivider" type="id" />
 
+    <!-- Media3 PlayerSeekView ids, referenced by the leanback
+         exo_player_seek_view.xml override. Declaring them here lets
+         view binding resolve @id/exo_* (the ids merge with the
+         same-named ids from the media3-ui library at build time). -->
+    <item name="exo_position" type="id" />
+    <item name="exo_progress" type="id" />
+    <item name="exo_duration" type="id" />
+
 </resources>

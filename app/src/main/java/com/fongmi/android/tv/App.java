@@ -17,6 +17,7 @@ import androidx.annotation.Nullable;
 import androidx.core.os.HandlerCompat;
 import androidx.media3.mpvplayer.MpvLibrary;
 
+import com.fongmi.android.tv.download.OfflineDownloadService;
 import com.fongmi.android.tv.player.mpv.MpvUtil;
 import com.fongmi.android.tv.receiver.RuntimeReceiver;
 import com.fongmi.android.tv.ui.dialog.SpiderDialog;
@@ -99,6 +100,8 @@ public class App extends Application implements Application.ActivityLifecycleCal
         initRuntime();
         Notify.createChannel();
         registerActivityLifecycleCallbacks(this);
+        // 只在主进程跑一次：强杀后恢复未完成的下载；:nodejs / :error_activity 等子进程不启动。
+        if (isMainProcess()) OfflineDownloadService.startService(this);
     }
 
     private void initRuntime() {

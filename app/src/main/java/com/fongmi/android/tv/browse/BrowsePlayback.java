@@ -7,6 +7,7 @@ import androidx.media3.common.MediaItem;
 import com.fongmi.android.tv.bean.History;
 import com.fongmi.android.tv.bean.Keep;
 import com.fongmi.android.tv.bean.Result;
+import com.fongmi.android.tv.download.ResumePolicy;
 import com.fongmi.android.tv.playback.vod.VodHistoryPolicy;
 import com.fongmi.android.tv.setting.Setting;
 
@@ -25,7 +26,8 @@ public final class BrowsePlayback {
         this.result = result;
         this.history = history;
         this.channelName = channelName;
-        this.resumePositionMs = history != null && history.getPosition() > 0 ? history.getPosition() : C.TIME_UNSET;
+        // 与详情页共用同一条归一化规则：<5 秒、超总时长、剩余 <10 秒、已播 95% 以上都从头播。
+        this.resumePositionMs = history == null ? C.TIME_UNSET : ResumePolicy.normalizeResume(history.getPosition(), history.getDuration());
     }
 
     @Nullable

@@ -10,6 +10,7 @@ import com.fongmi.android.tv.bean.Episode;
 import com.fongmi.android.tv.bean.Flag;
 import com.fongmi.android.tv.bean.History;
 import com.fongmi.android.tv.bean.Result;
+import com.fongmi.android.tv.download.DownloadCenter;
 import com.fongmi.android.tv.playback.PlaybackResult;
 import com.fongmi.android.tv.player.extractor.Source;
 import com.fongmi.android.tv.utils.SourceUrl;
@@ -41,7 +42,11 @@ final class VodPreloader {
 
     void update(Result result) {
         clear();
-        if (result.needParse() || state.isUseParse() || findNextEpisode() == null) return;
+        Episode next = findNextEpisode();
+        if (result.needParse() || state.isUseParse() || next == null) return;
+        // 下一集已下载完成就不预加载：离线播会走缓存，提前在线拉流是浪费流量；
+        // 且无预加载时播完当前集会走正常切集（playEpisode），同样能命中离线路由。
+        if (DownloadCenter.isDownloaded(host.getHistoryKey(), next.getUrl())) return;
         waiting = true;
         onPlayingChanged(host.isPlayerPlaying());
     }

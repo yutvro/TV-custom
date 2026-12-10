@@ -98,6 +98,15 @@ public class Path {
         return mkdir(new File(cache(), "exo"));
     }
 
+    /** 离线下载目录：/TV/download/。Media3 下载缓存本身在 exoCache() 里，这里放下载相关的元数据/占位文件。 */
+    public static File download() {
+        return mkdir(new File(tv(), "download"));
+    }
+
+    public static File download(String name) {
+        return new File(download(), name);
+    }
+
     public static File mpvCache() {
         return mkdir(new File(cache(), "mpv"));
     }

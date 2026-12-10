@@ -1,11 +1,15 @@
 package com.fongmi.android.tv.playback.vod;
 
+import android.text.TextUtils;
+
 import androidx.media3.common.C;
 import androidx.media3.common.MediaMetadata;
 
+import com.fongmi.android.tv.App;
 import com.fongmi.android.tv.R;
 import com.fongmi.android.tv.api.SiteApi;
 import com.fongmi.android.tv.api.config.VodConfig;
+import com.fongmi.android.tv.bean.Download;
 import com.fongmi.android.tv.bean.Episode;
 import com.fongmi.android.tv.bean.Flag;
 import com.fongmi.android.tv.bean.History;
@@ -14,15 +18,18 @@ import com.fongmi.android.tv.bean.Parse;
 import com.fongmi.android.tv.bean.Result;
 import com.fongmi.android.tv.bean.SkipSegment;
 import com.fongmi.android.tv.bean.Vod;
+import com.fongmi.android.tv.download.DownloadCenter;
 import com.fongmi.android.tv.playback.PlaybackResult;
 import com.fongmi.android.tv.player.extractor.Source;
 import com.fongmi.android.tv.utils.ResUtil;
 import com.fongmi.android.tv.utils.SourceUrl;
 import com.github.catvod.utils.Trans;
+import com.google.gson.reflect.TypeToken;
 
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
+import java.util.Map;
 import java.util.stream.Collectors;
 
 public class VodPlaybackController {
@@ -131,6 +138,82 @@ public class VodPlaybackController {
     public void onPlaybackResult(PlaybackResult<VodPlayRequest> playback) {
         if (playback == null || cannotApply(playback)) return;
         applyPlaybackResult(playback.result(), playback.request());
+    }
+
+    /** 当前清晰度结果（下载入口用它取 format / DRM；未解析时是 Result.empty()）。 */
+    public Result getQuality() {
+        return state.getQuality();
+    }
+
+    /** 当前选中的集（Flag 里的原始集对象；下载入口用它定位 episodeUrl，与离线路由查的是同一条记录）。 */
+    public Episode getCurrentEpisode() {
+        return state.hasEpisode() ? state.getEpisode() : null;
+    }
+
+    /**
+     * 当前正在播的是否就是这集（下载入口用：切集解析中途 PlayerManager 里的直链还是上一集的，
+     * 必须拦住，否则会把上一集的流存到这一集的下载记录里）。
+     */
+    public boolean isEpisodePlaying(Episode episode) {
+        if (episode == null || !state.hasEpisode()) return false;
+        VodPlayRequest playing = state.getPlayingRequest();
+        return playing != null && playing.matches(host.getVodKey(), state.getFlag(), episode);
+    }
+
+    /**
+     * 本集是否已下载完成（可离线播）。直播不走离线路由。
+     */
+    private boolean isEpisodeDownloaded(Episode episode) {
+        History history = state.getHistory();
+        return history != null && episode != null && !host.isLivePlayback() && DownloadCenter.isDownloaded(history.getKey(), episode.getUrl());
+    }
+
+    /**
+     * 离线播放：本集已下载完成时跳过在线解析，直接用 Download 的 resolvedUrl 播。
+     * 用 startPositionMs()（已含 ResumePolicy 归一化）续播，与在线共用同一条 History 进度。
+     *
+     * @return 已走离线返回 true，调用方不再发在线请求；未下载返回 false，走原有流程。
+     */
+    private boolean tryPlayOffline(Flag flag, Episode episode, long startPositionMs) {
+        History history = state.getHistory();
+        if (history == null || flag == null || episode == null || host.isLivePlayback()) return false;
+        Download download = DownloadCenter.findDone(history.getKey(), episode.getUrl());
+        if (download == null || TextUtils.isEmpty(download.getResolvedUrl())) return false;
+        clearSkipState();
+        historyPolicy.updateEpisode(history, flag, episode);
+        VodPlayRequest request = VodPlayRequest.create(host.getVodKey(), flag, episode, state.isBuiltin(), state.getQualityPosition(), startPositionMs);
+        state.setPendingRequest(request);
+        publishPlaybackMetadata(episode);
+        applyPlaybackResult(offlineResult(download, flag), request);
+        host.onPlaybackRequested();
+        return true;
+    }
+
+    /**
+     * 用已下载记录构造一个“直链结果”：setDirect() 让它不走解析（parse=0 / jx=0），
+     * PlaySpec 直接用 resolvedUrl 建直链；setOffline(true) 让引擎选择强制走 Exo，
+     * Exo 的 CacheDataSource 才能命中下载缓存。localPath 不用——v1 留空。
+     */
+    private Result offlineResult(Download download, Flag flag) {
+        Result result = Result.empty();
+        result.setUrl(download.getResolvedUrl());
+        result.setHeader(parseHeaders(download.getHeadersJson()));
+        result.setFlag(flag == null ? "" : flag.getFlag());
+        result.setDirect();
+        result.setOffline(true);
+        return result;
+    }
+
+    /** 解析 Download.headersJson（与 DownloadCenter.parseHeaders 同规则，非法/为空返回空表）。 */
+    private Map<String, String> parseHeaders(String headersJson) {
+        if (TextUtils.isEmpty(headersJson)) return Map.of();
+        try {
+            Map<String, String> headers = App.gson().fromJson(headersJson, new TypeToken<Map<String, String>>() {
+            }.getType());
+            return headers == null ? Map.of() : headers;
+        } catch (Exception e) {
+            return Map.of();
+        }
     }
 
     public boolean isCurrentResult(Result result) {
@@ -277,7 +360,8 @@ public class VodPlaybackController {
         if (!state.hasFlags()) return;
         boolean explicit = !host.getVodPlayId().isEmpty();
         if (explicit) host.clearVodPlayId();
-        if (preloader.seek(item)) return;
+        // 已下载的集不消费在线预加载，否则会直接播在线预加载的流；交给 playEpisode 走离线路由。
+        if (!isEpisodeDownloaded(item) && preloader.seek(item)) return;
         saveCurrentHistory();
         Flag selected = state.getFlag();
         for (Flag flag : state.getFlags()) flag.toggle(flag == selected, item);
@@ -308,6 +392,13 @@ public class VodPlaybackController {
     }
 
     private void playEpisode(Episode item) {
+        // 已下载的集不消费在线预加载，直接走离线路由（requestPlayer 内判断）。
+        if (isEpisodeDownloaded(item)) {
+            preloader.clear();
+            host.stopPlaybackForEpisodeTransition();
+            requestSelectedEpisode();
+            return;
+        }
         VodPlaybackState.PreloadEntry preload = preloader.consume(item);
         host.stopPlaybackForEpisodeTransition();
         if (preload == null) {
@@ -325,7 +416,8 @@ public class VodPlaybackController {
         state.setQualityPosition(result.getUrl().getPosition());
         preloader.clear();
         host.stopPlaybackForRefresh();
-        requestPlayer(state.getFlag(), state.getEpisode(), position);
+        // 换清晰度是用户明确要在线播：即使本集已下载也不强制离线（否则换不了清晰度）。
+        requestPlayerOnline(state.getFlag(), state.getEpisode(), position);
     }
 
     public void selectParse(Parse item) {
@@ -736,6 +828,13 @@ public class VodPlaybackController {
     }
 
     private void requestPlayer(Flag flag, Episode episode, long startPositionMs) {
+        // 默认播放请求先查离线：本集已下载完成直接走缓存播，不在线解析。
+        if (tryPlayOffline(flag, episode, startPositionMs)) return;
+        requestPlayerOnline(flag, episode, startPositionMs);
+    }
+
+    /** 在线播放请求（原 requestPlayer 流程）：发解析请求，等 onPlaybackResult 回来再播。 */
+    private void requestPlayerOnline(Flag flag, Episode episode, long startPositionMs) {
         clearSkipState();
         historyPolicy.updateEpisode(state.getHistory(), flag, episode);
         VodPlayRequest request = VodPlayRequest.create(host.getVodKey(), flag, episode, state.isBuiltin(), state.getQualityPosition(), startPositionMs);

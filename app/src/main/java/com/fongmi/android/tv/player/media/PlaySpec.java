@@ -42,6 +42,7 @@ public class PlaySpec {
     private long endingMs;
     private Float initialSpeed;
     private int isoEditionIndex = C.INDEX_UNSET;
+    private boolean offline;
 
     private PlaySpec(String key, String url, Map<String, String> headers, String format, Drm drm, List<Sub> subs, List<Danmaku> danmakus, MediaMetadata metadata) {
         this.key = key;
@@ -69,6 +70,7 @@ public class PlaySpec {
         PlaySpec spec = new PlaySpec(key, result.getRealUrl(), result.getHeader(), result.getFormat(), result.getDrm(), result.getSubs(), result.getDanmaku(), metadata);
         spec.auth = result.getAuth();
         spec.timeshift = result.getTimeshift();
+        spec.offline = result.isOffline();
         return spec;
     }
 
@@ -129,6 +131,16 @@ public class PlaySpec {
 
     public int getIsoEditionIndex() {
         return isoEditionIndex;
+    }
+
+    /** 本集是否走离线缓存播放（已下载完成时由路由置 true，只影响本次播放的引擎选择，不改全局默认引擎）。 */
+    public boolean isOffline() {
+        return offline;
+    }
+
+    public PlaySpec setOffline(boolean offline) {
+        this.offline = offline;
+        return this;
     }
 
     public void setIsoEditionIndex(int isoEditionIndex) {

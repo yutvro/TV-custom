@@ -65,6 +65,7 @@ public class Result implements Parcelable {
     private transient List<Episode> resolvedEpisodes;
     private transient File torrentFile;
     private transient boolean direct;
+    private transient boolean offline;
 
     @SerializedName("msg")
     @JsonAdapter(MsgAdapter.class)
@@ -371,6 +372,19 @@ public class Result implements Parcelable {
         jx = 0;
         playUrl = "";
         direct = true;
+    }
+
+    /**
+     * 离线播放标记：本集已下载完成，用 resolvedUrl 直接播，不解析。
+     * PlaySpec 会把标记带给引擎选择（强制 Exo，MPV 读不了 Media3 缓存），
+     * localPath 不用——v1 留空，播放地址仍是 resolvedUrl。
+     */
+    public boolean isOffline() {
+        return offline;
+    }
+
+    public void setOffline(boolean offline) {
+        this.offline = offline;
     }
 
     public Integer getCode() {

@@ -125,6 +125,8 @@ public class VodHistoryPolicy {
 
     private void applyProgress(History history, long time, long position, long duration) {
         if (history == null || position < 0 || duration <= 0) return;
+        // 时长变了（换清晰度/源）导致旧位置超出新时长时，夹到时长内，续播归一化会在下次打开时再判为从头播。
+        if (position > duration) position = duration;
         history.setCreateTime(time);
         history.setPosition(position);
         history.setDuration(duration);

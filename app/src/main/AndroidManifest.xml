@@ -134,6 +134,16 @@
             android:exported="false"
             android:foregroundServiceType="dataSync" />
 
+        <service
+            android:name=".download.OfflineDownloadService"
+            android:exported="false"
+            android:foregroundServiceType="dataSync">
+            <!-- Scheduler 用来重启服务的 action；v1 getScheduler() 返回 null，暂不使用，按官方示例保留 -->
+            <intent-filter>
+                <action android:name="androidx.media3.exoplayer.downloadService.action.RESTART" />
+            </intent-filter>
+        </service>
+
         <meta-data android:name="com.fongmi.runtime.catalog" android:value="${runtimeCatalog}" />
 
         <service

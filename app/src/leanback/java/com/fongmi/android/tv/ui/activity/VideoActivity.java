@@ -47,6 +47,8 @@ import com.fongmi.android.tv.bean.Sub;
 import com.fongmi.android.tv.bean.Vod;
 import com.fongmi.android.tv.databinding.ActivityVideoBinding;
 import com.fongmi.android.tv.db.AppDatabase;
+import com.fongmi.android.tv.download.DownloadCenter;
+import com.fongmi.android.tv.download.DownloadEligibility;
 import com.fongmi.android.tv.event.RefreshEvent;
 import com.fongmi.android.tv.impl.CustomTarget;
 import com.fongmi.android.tv.model.VideoViewModel;
@@ -335,6 +337,7 @@ public class VideoActivity extends PlaybackActivity implements VodPlaybackHost, 
     @SuppressLint("ClickableViewAccessibility")
     protected void initEvent() {
         mBinding.keep.setOnClickListener(view -> onKeep());
+        mBinding.download.setOnClickListener(view -> onDownload());
         mBinding.video.setOnClickListener(view -> onVideo());
         mBinding.change.setOnClickListener(view -> onChange());
         mBinding.content.setOnClickListener(view -> onContent());
@@ -986,6 +989,60 @@ public class VideoActivity extends PlaybackActivity implements VodPlaybackHost, 
         else createKeep();
         checkKeepImg();
         RefreshEvent.keep();
+    }
+
+    /**
+     * 下载当前集：只能用解析后的直链（PlayerManager.getUrl()）入队，episodeUrl 本身不是直链，
+     * 没解析出来时只提示、不入队。DRM / 直播由调用方先拦住（enqueue 签名里没有这两个参数）。
+     */
+    private void onDownload() {
+        if (mHistory == null || mVod == null) return;
+        Episode episode = mVod.getCurrentEpisode();
+        if (episode == null) episode = mHistory.getEpisode();
+        if (episode == null) return;
+        String historyKey = getHistoryKey();
+        if (DownloadCenter.isDownloaded(historyKey, episode.getUrl())) {
+            Notify.show(R.string.download_exists);
+            return;
+        }
+        if (DownloadCenter.isDownloading(historyKey, episode.getUrl())) {
+            Notify.show(R.string.download_downloading);
+            return;
+        }
+        // 正在播的不是这集时直链还没解析好（切集解析中途拿到的会是上一集的直链），不入队。
+        if (!mVod.isEpisodePlaying(episode)) {
+            Notify.show(R.string.download_unsupported);
+            return;
+        }
+        String resolvedUrl = player().getUrl();
+        if (TextUtils.isEmpty(resolvedUrl)) {
+            Notify.show(R.string.download_unsupported);
+            return;
+        }
+        Result quality = mVod.getQuality();
+        String format = quality == null ? null : quality.getFormat();
+        boolean hasDrm = quality != null && quality.getDrm() != null;
+        DownloadEligibility.Result eligible = DownloadCenter.canDownload(resolvedUrl, format, hasDrm, isLivePlayback());
+        if (eligible != DownloadEligibility.Result.SUPPORTED) {
+            Notify.show(unsupportedDownloadString(eligible));
+            return;
+        }
+        DownloadCenter.enqueue(this, mHistory, episode, resolvedUrl, player().getHeaders(), format);
+    }
+
+    private int unsupportedDownloadString(DownloadEligibility.Result result) {
+        switch (result) {
+            case LIVE:
+                return R.string.download_unsupported_live;
+            case DRM:
+                return R.string.download_unsupported_drm;
+            case UNSUPPORTED_FORMAT:
+                return R.string.download_unsupported_format;
+            case EMPTY_URL:
+            case UNSUPPORTED_SCHEME:
+            default:
+                return R.string.download_unsupported;
+        }
     }
 
     private void onVideo() {
@@ -1716,6 +1773,14 @@ public class VideoActivity extends PlaybackActivity implements VodPlaybackHost, 
     protected void onStart() {
         super.onStart();
         mClock.stop().start();
+    }
+
+    @Override
+    protected void onPause() {
+        super.onPause();
+        // 切后台/锁屏时立即存一次进度：只靠 onStop/onDestroy 时，若进程在后台被杀，
+        // 最后几秒（5 秒节流内）的进度会丢。onPause 里存的是当前播放位置，无痕模式下 saveHistory 内部已拦截。
+        saveHistory(false);
     }
 
     @Override

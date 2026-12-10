@@ -12,6 +12,7 @@ import com.fongmi.android.tv.databinding.ActivitySettingPlayerBinding;
 import com.fongmi.android.tv.impl.BufferListener;
 import com.fongmi.android.tv.impl.UaListener;
 import com.fongmi.android.tv.player.mpv.MpvUtil;
+import com.fongmi.android.tv.setting.DownloadSetting;
 import com.fongmi.android.tv.setting.PlayerSetting;
 import com.fongmi.android.tv.setting.Setting;
 import com.fongmi.android.tv.ui.base.BaseActivity;
@@ -42,6 +43,8 @@ public class SettingPlayerActivity extends BaseActivity implements UaListener, B
         mBinding.adblockText.setText(Setting.getSwitch(Setting.isAdblock()));
         mBinding.bufferText.setText(String.valueOf(PlayerSetting.getBuffer()));
         mBinding.backgroundText.setText(Setting.getSwitch(PlayerSetting.isBackgroundOn()));
+        mBinding.downloadWifiText.setText(Setting.getSwitch(DownloadSetting.isWifiOnly()));
+        mBinding.downloadConcurrentText.setText(String.valueOf(DownloadSetting.getMaxConcurrent()));
     }
 
     @Override
@@ -52,6 +55,8 @@ public class SettingPlayerActivity extends BaseActivity implements UaListener, B
         mBinding.mpvConf.setOnClickListener(this::onMpvConf);
         mBinding.background.setOnClickListener(this::onBackground);
         mBinding.buffer.setOnClickListener(this::onBuffer);
+        mBinding.downloadWifi.setOnClickListener(this::setDownloadWifi);
+        mBinding.downloadConcurrent.setOnClickListener(this::setDownloadConcurrent);
         mBinding.preload.setOnClickListener(this::onPreloadSetting);
         mBinding.danmaku.setOnClickListener(this::onDanmaku);
         mBinding.subtitleServices.setOnClickListener(this::onSubtitleServices);
@@ -106,6 +111,17 @@ public class SettingPlayerActivity extends BaseActivity implements UaListener, B
     private void setAdblock(View view) {
         Setting.putAdblock(!Setting.isAdblock());
         mBinding.adblockText.setText(Setting.getSwitch(Setting.isAdblock()));
+    }
+
+    private void setDownloadWifi(View view) {
+        DownloadSetting.putWifiOnly(!DownloadSetting.isWifiOnly());
+        mBinding.downloadWifiText.setText(Setting.getSwitch(DownloadSetting.isWifiOnly()));
+    }
+
+    private void setDownloadConcurrent(View view) {
+        int count = DownloadSetting.getMaxConcurrent() % DownloadSetting.MAX_CONCURRENT + 1;
+        DownloadSetting.putMaxConcurrent(count);
+        mBinding.downloadConcurrentText.setText(String.valueOf(count));
     }
 
     private void onPreloadSetting(View view) {

@@ -48,7 +48,9 @@ public final class PlayerEngineFactory {
     }
 
     static boolean requiresExo(PlaySpec spec) {
-        return isCmg(spec) || "smb".equals(UriUtil.scheme(spec.getUrl())) || (spec.getDrm() != null && !MpvPlayer.supportsDrm(MediaItemFactory.from(spec)));
+        // 离线播放强制 Exo：MPV 读不了 Media3 的 SimpleCache，不切引擎会重新联网拉流。
+        // 只针对本次带 offline 标记的播放，不改 PlayerSetting 里的全局默认引擎。
+        return spec.isOffline() || isCmg(spec) || "smb".equals(UriUtil.scheme(spec.getUrl())) || (spec.getDrm() != null && !MpvPlayer.supportsDrm(MediaItemFactory.from(spec)));
     }
 
     private static boolean isCmg(PlaySpec spec) {

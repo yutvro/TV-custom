@@ -34,6 +34,7 @@ import androidx.media3.common.MediaItem;
 import androidx.media3.common.text.SubtitleContent;
 import androidx.media3.common.util.UnstableApi;
 import androidx.media3.exoplayer.ExoPlayer;
+import androidx.media3.exoplayer.source.MediaSource;
 import androidx.media3.mpvplayer.MpvSubtitleContentLoader;
 
 import java.io.IOException;
@@ -79,6 +80,14 @@ public final class SubtitleTranscriptSession {
 
   /** Returns the transcript for a media item, or null when there is none. */
   public @Nullable SubtitleTranscript forMediaItem(MediaItem mediaItem) {
+    return null;
+  }
+
+  public MediaSource bindToSource(MediaSource source, SubtitleTranscript transcript) {
+    return source;
+  }
+
+  public @Nullable MediaItem.SubtitleConfiguration getExternalSubtitle(Format format) {
     return null;
   }
 

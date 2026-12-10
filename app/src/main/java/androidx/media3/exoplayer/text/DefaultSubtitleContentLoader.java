@@ -26,6 +26,7 @@ import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.function.BooleanSupplier;
 
 @UnstableApi
 public final class DefaultSubtitleContentLoader implements MpvSubtitleContentLoader {
@@ -43,6 +44,15 @@ public final class DefaultSubtitleContentLoader implements MpvSubtitleContentLoa
       DataSource.Factory dataSourceFactory, SubtitleParser.Factory parserFactory) {
     this.dataSourceFactory = dataSourceFactory;
     this.parserFactory = parserFactory;
+  }
+
+  public DefaultSubtitleContentLoader(
+      DataSource.Factory dataSourceFactory, BooleanSupplier isCancelled) {
+    this(dataSourceFactory);
+  }
+
+  public byte[] readFile(Uri uri) throws IOException {
+    return readFully(uri);
   }
 
   @Override

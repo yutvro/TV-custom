@@ -42,7 +42,7 @@ final class BitmapSubtitleOcr {
                 case MimeTypes.APPLICATION_PGS -> MatroskaSubtitleFileReader.readPgs(uri, source.trackNumber(), ocr::addPresentation);
                 default -> throw new IOException("Unsupported bitmap subtitle type");
             }
-            return new SubtitleContent(ocr.entries, SubtitleContent.State.COMPLETE);
+            return new SubtitleContent(SubtitleContent.State.COMPLETE, ocr.entries);
         } catch (LinkageError e) {
             throw new IOException("Unable to run subtitle OCR", e);
         }

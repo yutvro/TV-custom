@@ -36,6 +36,6 @@ public final class MatroskaSubtitleFileReader {
   }
 
   public static SubtitleContent readText(Uri uri, int trackNumber, String mimeType) throws IOException {
-    return new SubtitleContent(List.of(), SubtitleContent.State.COMPLETE);
+    return new SubtitleContent(SubtitleContent.State.COMPLETE, List.of());
   }
 }

@@ -11,6 +11,7 @@ import android.content.Context;
 import androidx.media3.common.MediaItem;
 import androidx.media3.common.TrackSelectionOverride;
 import androidx.media3.common.util.UnstableApi;
+import androidx.media3.exoplayer.audio.TeeAudioProcessor;
 import androidx.media3.exoplayer.source.MediaSource;
 import java.io.File;
 import java.util.function.Consumer;
@@ -35,6 +36,15 @@ public final class AudioClipReader {
       long clipStartMs,
       long clipEndMs,
       Consumer<File> onExtracted,
+      Consumer<Exception> onError) {
+  }
+
+  public void readPcm(
+      MediaItem item,
+      long clipStartMs,
+      long clipEndMs,
+      TeeAudioProcessor.AudioBufferSink windows,
+      Runnable onComplete,
       Consumer<Exception> onError) {
   }
 

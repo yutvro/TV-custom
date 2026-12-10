@@ -34,7 +34,7 @@ public final class CapturingAudioProcessor extends BaseAudioProcessor {
   }
 
   @Override
-  protected void onQueueInput(ByteBuffer inputBuffer) {
+  public void queueInput(ByteBuffer inputBuffer) {
   }
 
   @Override

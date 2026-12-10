@@ -48,5 +48,7 @@ public final class LibassPlayerViewController {
   public void setSecondarySubtitleViewConfigurator(
       Consumer<SubtitleView> configurator) {}
 
+  public void setSubtitleOutputVisibility(boolean primaryVisible, boolean secondaryVisible) {}
+
   public void close() {}
 }

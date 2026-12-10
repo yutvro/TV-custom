@@ -40,7 +40,7 @@ public final class ExoAudioEffectController {
     }
 
     @Override
-    protected void onQueueInput(ByteBuffer inputBuffer) {
+    public void queueInput(ByteBuffer inputBuffer) {
     }
 
     @Override

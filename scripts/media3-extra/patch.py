@@ -153,6 +153,7 @@ def main() -> None:
         "import androidx.media3.common.util.Util;\n",
         "import androidx.media3.common.audio.PlaybackPcmCapture;\n"
         "import androidx.media3.common.text.CueGroup;\n"
+        "import androidx.media3.common.util.Consumer;\n"
         "import androidx.media3.common.util.NullableType;\n"
         "import androidx.media3.common.util.Util;\n"
         "import androidx.media3.exoplayer.text.SubtitleTrackInfo;\n",
@@ -162,8 +163,8 @@ def main() -> None:
         mpv_player,
         "import java.util.List;\n",
         "import java.util.List;\n"
-        "import java.util.function.Consumer;\n",
-        "MpvPlayer Consumer import",
+        "import java.util.function.BiConsumer;\n",
+        "MpvPlayer BiConsumer import",
     )
     replace_once(
         mpv_player,
@@ -242,6 +243,23 @@ def main() -> None:
   public boolean isExternalAudioTrack(TrackSelectionOverride track) {
     return false;
   }
+
+  public static boolean supportsDrm(MediaItem item) {
+    return false;
+  }
+
+  public boolean setStartupScripts(
+      List<File> scripts, BiConsumer<File, Boolean> onLoaded) {
+    return setStartupScripts(scripts);
+  }
+
+  public boolean addSubtitle(
+      MediaItem.SubtitleConfiguration subtitle,
+      Consumer<@NullableType TrackSelectionOverride> onCompleted) {
+    return addSubtitle(subtitle);
+  }
+
+  public void setVideoEqualizer(MpvVideoEqualizer equalizer) {}
 """,
         "MpvPlayer subtitle/passthrough/capture APIs",
     )
@@ -318,6 +336,259 @@ def main() -> None:
 """,
         "MatroskaExtractor.CueIndex",
     )
+    # --- DefaultExtractorsFactory.setMatroskaCueIndex: TV 5.9.3 calls it from
+    # ExoMediaSourceFactory when building an audio-clip source; the pin and the
+    # 5.8.7-era shims do not have it. The stub accepts the index and ignores it.
+    replace_once(
+        media3
+        / "libraries/extractor/src/main/java/androidx/media3/extractor/DefaultExtractorsFactory.java",
+        """  @CanIgnoreReturnValue
+  public synchronized DefaultExtractorsFactory setMatroskaExtractorFlags(
+      @MatroskaExtractor.Flags int flags) {
+    this.matroskaFlags = flags;
+    return this;
+  }
+""",
+        """  @CanIgnoreReturnValue
+  public synchronized DefaultExtractorsFactory setMatroskaExtractorFlags(
+      @MatroskaExtractor.Flags int flags) {
+    this.matroskaFlags = flags;
+    return this;
+  }
+
+  /**
+   * Sets a Matroska cue index used to seek into audio clips (FongMi extension shim:
+   * accepted but not applied).
+   */
+  @CanIgnoreReturnValue
+  public synchronized DefaultExtractorsFactory setMatroskaCueIndex(
+      @Nullable MatroskaExtractor.CueIndex cueIndex) {
+    return this;
+  }
+""",
+        "DefaultExtractorsFactory.setMatroskaCueIndex",
+    )
+    # --- MediaSource.SideloadedSubtitleSupport: TV 5.9.3 switches on whether a
+    # source supports sideloaded subtitles; the pin has no such API. The enum
+    # lives on MediaSource so the anonymous WrappingMediaSource subclass in
+    # ExoMediaSourceFactory can name it unqualified, and the getter is a
+    # default method so existing sources keep compiling.
+    replace_once(
+        media3
+        / "libraries/exoplayer/src/main/java/androidx/media3/exoplayer/source/MediaSource.java",
+        "public interface MediaSource {\n",
+        """public interface MediaSource {
+
+  /** FongMi extension (shim, TV 5.9.3): whether subtitles can be sideloaded. */
+  enum SideloadedSubtitleSupport {
+    DYNAMIC_ADDITION,
+    MEDIA_ITEM_CONFIGURATION,
+    UNAVAILABLE
+  }
+
+  default SideloadedSubtitleSupport getSideloadedSubtitleSupport() {
+    return SideloadedSubtitleSupport.UNAVAILABLE;
+  }
+""",
+        "MediaSource.SideloadedSubtitleSupport",
+    )
+    # --- ExoPlayer sideloaded-subtitle APIs used by ExoPlayerEngine.
+    exo_player = (
+        media3 / "libraries/exoplayer/src/main/java/androidx/media3/exoplayer/ExoPlayer.java"
+    )
+    replace_once(
+        exo_player,
+        "import androidx.media3.common.MediaItem;\n",
+        "import androidx.media3.common.MediaItem;\n"
+        "import androidx.media3.common.TrackGroup;\n",
+        "ExoPlayer TrackGroup import",
+    )
+    replace_once(
+        exo_player,
+        "import java.util.List;\n",
+        "import androidx.media3.common.util.Consumer;\nimport java.util.List;\n",
+        "ExoPlayer Media3 Consumer import",
+    )
+    # --- DefaultMediaSourceFactory sideloaded-subtitle APIs used by
+    # ExoMediaSourceFactory.
+    default_media_source_factory = (
+        media3
+        / "libraries/exoplayer/src/main/java/androidx/media3/exoplayer/source/DefaultMediaSourceFactory.java"
+    )
+    replace_once(
+        default_media_source_factory,
+        "import com.google.common.primitives.Ints;\n",
+        "import com.google.common.primitives.Ints;\n"
+        "import java.util.function.Consumer;\n",
+        "DefaultMediaSourceFactory Consumer import",
+    )
+    replace_once(
+        default_media_source_factory,
+        """  public DefaultMediaSourceFactory setSubtitleParserFactory(
+      SubtitleParser.Factory subtitleParserFactory) {
+    this.subtitleParserFactory = checkNotNull(subtitleParserFactory);
+    delegateFactoryLoader.setSubtitleParserFactory(subtitleParserFactory);
+    return this;
+  }
+""",
+        """  public DefaultMediaSourceFactory setSubtitleParserFactory(
+      SubtitleParser.Factory subtitleParserFactory) {
+    this.subtitleParserFactory = checkNotNull(subtitleParserFactory);
+    delegateFactoryLoader.setSubtitleParserFactory(subtitleParserFactory);
+    return this;
+  }
+
+  /** FongMi extension (shim, TV 5.9.3): replaces a sideloaded subtitle. */
+  public interface SideloadedSubtitleReplacementListener {
+    void replaceExternalSubtitle(MediaItem.SubtitleConfiguration subtitle);
+  }
+
+  public DefaultMediaSourceFactory setProgressiveLiveEnabled(boolean live) {
+    return this;
+  }
+
+  public DefaultMediaSourceFactory enableSideloadedSubtitleAddition(
+      Consumer<MediaItem.SubtitleConfiguration> registerExternalSubtitle,
+      SideloadedSubtitleReplacementListener replacementListener) {
+    return this;
+  }
+""",
+        "DefaultMediaSourceFactory sideloaded subtitle APIs",
+    )
+    # --- SubtitleTranscript: the shim has only a no-arg constructor and no
+    # methods; TV 5.9.3 constructs it with the media item and passes its
+    # replace/register methods as listeners.
+    replace_once(
+        media3
+        / "libraries/exoplayer/src/main/java/androidx/media3/exoplayer/text/SubtitleTranscript.java",
+        "import androidx.media3.common.util.UnstableApi;\n",
+        "import androidx.media3.common.MediaItem;\n"
+        "import androidx.media3.common.util.UnstableApi;\n",
+        "SubtitleTranscript MediaItem import",
+    )
+    replace_once(
+        media3
+        / "libraries/exoplayer/src/main/java/androidx/media3/exoplayer/text/SubtitleTranscript.java",
+        "  public SubtitleTranscript() {}\n",
+        """  public SubtitleTranscript() {}
+
+  public SubtitleTranscript(MediaItem mediaItem) {}
+
+  public void replaceExternalSubtitle(MediaItem.SubtitleConfiguration subtitle) {}
+
+  public void registerExternalSubtitle(MediaItem.SubtitleConfiguration subtitle) {}
+""",
+        "SubtitleTranscript media-item APIs",
+    )
+    # --- PlayerView: live-translation subtitle views attached by
+    # LiveSubtitleOverlay.
+    replace_once(
+        media3 / "libraries/ui/src/main/java/androidx/media3/ui/PlayerView.java",
+        """  @UnstableApi
+  @Nullable
+  public View getVideoSurfaceView() {
+    return surfaceView;
+  }
+""",
+        """  @UnstableApi
+  @Nullable
+  public View getVideoSurfaceView() {
+    return surfaceView;
+  }
+
+  /** FongMi extension (shim, TV 5.9.3): attaches a live-translation subtitle view. */
+  @UnstableApi
+  public void addSubtitleView(SubtitleView subtitleView) {}
+
+  /** FongMi extension (shim, TV 5.9.3): detaches a live-translation subtitle view. */
+  @UnstableApi
+  public void removeSubtitleView(SubtitleView subtitleView) {}
+""",
+        "PlayerView subtitle views",
+    )
+    # --- MpvPlayerConfig.Builder: subtitle auto-selection exclusion, layout
+    # defaults and proxy URL used by MpvUtil.
+    mpv_player_config = (
+        media3
+        / "libraries/mpvplayer/src/main/java/androidx/media3/mpvplayer/MpvPlayerConfig.java"
+    )
+    replace_once(
+        mpv_player_config,
+        "import androidx.media3.common.DolbyVisionOutputPolicy;\n",
+        "import androidx.media3.common.DolbyVisionOutputPolicy;\n"
+        "import androidx.media3.common.MediaItem;\n",
+        "MpvPlayerConfig MediaItem import",
+    )
+    replace_once(
+        mpv_player_config,
+        "import java.util.List;\n",
+        "import java.util.List;\nimport java.util.function.Predicate;\n",
+        "MpvPlayerConfig Predicate import",
+    )
+    replace_once(
+        mpv_player_config,
+        "    public MpvPlayerConfig build() {\n",
+        """    @CanIgnoreReturnValue
+    public Builder setSecondarySubtitleAutoSelectionExclusion(
+        Predicate<MediaItem.SubtitleConfiguration> exclusion) {
+      checkState(!buildCalled);
+      return this;
+    }
+
+    @CanIgnoreReturnValue
+    public Builder setSubtitleLayoutDefaults(
+        List<String> layoutOptions, double referenceHeight, int bottomMargin) {
+      checkState(!buildCalled);
+      return this;
+    }
+
+    @CanIgnoreReturnValue
+    public Builder setProxyUrl(String proxyUrl) {
+      checkState(!buildCalled);
+      return this;
+    }
+
+    public MpvPlayerConfig build() {
+""",
+        "MpvPlayerConfig.Builder subtitle/proxy options",
+    )
+    # --- MpvVideoEqualizer.fromSdrAdjustments: builds an equalizer from the
+    # video-effect profile (MpvPlayerEffect).
+    replace_once(
+        media3
+        / "libraries/mpvplayer/src/main/java/androidx/media3/mpvplayer/video/MpvVideoEqualizer.java",
+        """  public static MpvVideoEqualizer create(
+      double brightness,
+      double contrast,
+      double saturation,
+      double gamma,
+      double hue,
+      double sharpness) {
+    return new MpvVideoEqualizer(brightness, contrast, saturation, gamma, hue, sharpness);
+  }
+""",
+        """  public static MpvVideoEqualizer create(
+      double brightness,
+      double contrast,
+      double saturation,
+      double gamma,
+      double hue,
+      double sharpness) {
+    return new MpvVideoEqualizer(brightness, contrast, saturation, gamma, hue, sharpness);
+  }
+
+  public static MpvVideoEqualizer fromSdrAdjustments(
+      double brightness,
+      double contrast,
+      double saturation,
+      double gamma,
+      double hue,
+      double sharpness) {
+    return create(brightness, contrast, saturation, gamma, hue, sharpness);
+  }
+""",
+        "MpvVideoEqualizer.fromSdrAdjustments",
+    )
     replace_once(
         media3
         / "libraries/decoder_ffmpeg/src/main/java/androidx/media3/decoder/ffmpeg/FfmpegMotionRenderersFactory.java",
@@ -353,6 +624,42 @@ def main() -> None:
   default void setAudioPassthroughEnabled(boolean enabled) {}
 """,
         "ExoPlayer live output setters",
+    )
+    # --- ExoPlayer sideloaded-subtitle APIs used by ExoPlayerEngine. Anchored
+    # on the Dolby setters above so a re-run sees the full block (the setters
+    # and these methods must stay adjacent for the idempotency check).
+    replace_once(
+        exo_player,
+        """  default void setAudioPassthroughEnabled(boolean enabled) {}
+""",
+        """  default void setAudioPassthroughEnabled(boolean enabled) {}
+
+  default MediaSource.SideloadedSubtitleSupport getSideloadedSubtitleSupport() {
+    return MediaSource.SideloadedSubtitleSupport.UNAVAILABLE;
+  }
+
+  default boolean addSideloadedSubtitle(
+      MediaItem.SubtitleConfiguration subtitle,
+      boolean select,
+      boolean autoselect,
+      Consumer<TrackGroup> onCompleted) {
+    return false;
+  }
+
+  default boolean addSideloadedSubtitle(
+      MediaItem.SubtitleConfiguration subtitle,
+      boolean select,
+      Consumer<TrackGroup> onCompleted) {
+    return false;
+  }
+
+  default void cancelPendingSideloadedSubtitleSelection() {}
+
+  default boolean canAddSideloadedSubtitle() {
+    return false;
+  }
+""",
+        "ExoPlayer sideloaded subtitle APIs",
     )
     replace_once(
         media3
@@ -395,6 +702,69 @@ def main() -> None:
         "DecodeTrackSelector.resolveParametersForSelection",
     )
     if media3_ass is not None:
+        libass_session = (
+            media3_ass
+            / "libraries/exoplayer_libass/src/main/java/androidx/media3/exoplayer/libass/LibassPlaybackSession.java"
+        )
+        replace_once(
+            libass_session,
+            "import androidx.media3.extractor.text.SubtitleParser;\n",
+            "import androidx.media3.exoplayer.text.SubtitleTranscript;\n"
+            "import androidx.media3.exoplayer.text.SubtitleTranscriptParserFactory;\n"
+            "import androidx.media3.extractor.text.SubtitleParser;\n",
+            "LibassPlaybackSession transcript imports",
+        )
+        replace_once(
+            libass_session,
+            """  /** Creates matching subtitle-parser and extractor factories for {@code mediaItem}. */
+  public synchronized MediaComponents createMediaComponents(
+      MediaItem mediaItem, ExtractorsFactory extractorsFactory) {
+    checkOpenAndAvailable();
+    LibassMediaState state = getOrCreate(mediaItem);
+    SubtitleParser.Factory subtitleParserFactory = new LibassSubtitleParserFactory(state);
+    return new MediaComponents(
+        new LibassExtractorsFactory(extractorsFactory, state, subtitleParserFactory),
+        subtitleParserFactory);
+  }
+""",
+            """  /** Creates matching subtitle-parser and extractor factories for {@code mediaItem}. */
+  public synchronized MediaComponents createMediaComponents(
+      MediaItem mediaItem, ExtractorsFactory extractorsFactory) {
+    checkOpenAndAvailable();
+    LibassMediaState state = getOrCreate(mediaItem);
+    SubtitleParser.Factory subtitleParserFactory = new LibassSubtitleParserFactory(state);
+    return new MediaComponents(
+        new LibassExtractorsFactory(extractorsFactory, state, subtitleParserFactory),
+        subtitleParserFactory);
+  }
+
+  /** Creates matching factories for a subtitle transcript (FongMi extension shim). */
+  public synchronized MediaComponents createMediaComponentsForSource(
+      ExtractorsFactory extractorsFactory, SubtitleTranscript transcript) {
+    return new MediaComponents(
+        extractorsFactory, new SubtitleTranscriptParserFactory(transcript));
+  }
+""",
+            "LibassPlaybackSession.createMediaComponentsForSource",
+        )
+        replace_once(
+            libass_session,
+            """    private MediaComponents(
+        ExtractorsFactory extractorsFactory, SubtitleParser.Factory subtitleParserFactory) {
+      this.extractorsFactory = extractorsFactory;
+      this.subtitleParserFactory = subtitleParserFactory;
+    }
+""",
+            """    private MediaComponents(
+        ExtractorsFactory extractorsFactory, SubtitleParser.Factory subtitleParserFactory) {
+      this.extractorsFactory = extractorsFactory;
+      this.subtitleParserFactory = subtitleParserFactory;
+    }
+
+    public void replaceExternalSubtitle(MediaItem.SubtitleConfiguration subtitle) {}
+""",
+            "LibassPlaybackSession.MediaComponents.replaceExternalSubtitle",
+        )
         replace_once(
             media3_ass
             / "libraries/exoplayer_libass/src/main/java/androidx/media3/exoplayer/libass/LibassPlaybackSession.java",
@@ -434,14 +804,15 @@ def main() -> None:
             "import androidx.media3.common.Format;\n"
             "import androidx.media3.common.TrackSelectionOverride;\n"
             "import androidx.media3.common.text.CueGroup;\n"
+            "import androidx.media3.common.text.SubtitleContent;\n"
             "import androidx.media3.exoplayer.text.SubtitleTrackInfo;\n",
             "LibassSubtitleController subtitle imports",
         )
         replace_once(
             libass_controller,
             "import androidx.media3.exoplayer.trackselection.SecondaryTextTrackSelector;\n",
+            "import androidx.media3.common.util.Consumer;\n"
             "import androidx.media3.exoplayer.trackselection.SecondaryTextTrackSelector;\n"
-            "import java.util.function.Consumer;\n"
             "import java.util.function.Predicate;\n",
             "LibassSubtitleController functional imports",
         )
@@ -491,6 +862,12 @@ def main() -> None:
   public Runnable observeBitmapSubtitleOutput(
       TrackSelectionOverride selection, Consumer<CueGroup> listener) {
     return () -> {};
+  }
+
+  @Nullable
+  public SubtitleContent getSubtitleContent(
+      TrackSelectionOverride selection, Object subtitleTranscriptSession) {
+    return null;
   }
 """,
             "LibassSubtitleController subtitle APIs",

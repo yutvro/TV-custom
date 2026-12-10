@@ -90,6 +90,125 @@ public class PlaybackPcmCapture {
 }
 """
 
+# Copied verbatim from ciweihaha/TV's scripts/media3-stubs/stubs/media3: the libass
+# checkout is built separately, so these two shims must also exist in the media3-ass
+# tree (install.py only copies four extra shims there, and these are not among them).
+# Needed by LibassSubtitleController.getSubtitleContent and
+# LibassPlaybackSession.createMediaComponentsForSource, added for TV 5.9.3.
+SUBTITLE_CONTENT = """/*
+ * Compatibility shim for the FongMi/TV fork (see DecoderMode.java).
+ *
+ * The parsed content of a subtitle track, as shown by the subtitle-content dialog (list of
+ * subtitle lines with timings). The real implementation downloads and parses external
+ * subtitle files; the shim only carries the already-parsed state.
+ */
+package androidx.media3.common.text;
+
+import androidx.media3.common.util.UnstableApi;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.List;
+
+@UnstableApi
+public final class SubtitleContent {
+
+  public enum State {
+    LOADING,
+    COMPLETE,
+    ERROR,
+    UNSUPPORTED,
+    PARTIAL,
+    TRUNCATED
+  }
+
+  /** One subtitle line. */
+  public static final class Entry {
+    public final long startTimeUs;
+    public final long endTimeUs;
+    public final String text;
+    public final boolean image;
+
+    public Entry(long startTimeUs, long endTimeUs, String text, boolean image) {
+      this.startTimeUs = startTimeUs;
+      this.endTimeUs = endTimeUs;
+      this.text = text == null ? "" : text;
+      this.image = image;
+    }
+  }
+
+  public static final SubtitleContent UNSUPPORTED =
+      new SubtitleContent(State.UNSUPPORTED, List.of());
+  public static final SubtitleContent LOADING = new SubtitleContent(State.LOADING, List.of());
+
+  public final State state;
+  public final List<Entry> entries;
+
+  public SubtitleContent(State state, List<Entry> entries) {
+    this.state = state;
+    this.entries =
+        entries == null
+            ? List.of()
+            : Collections.unmodifiableList(new ArrayList<>(entries));
+  }
+}
+"""
+
+SUBTITLE_TRANSCRIPT_PARSER_FACTORY = """/*
+ * Compatibility shim for the FongMi/TV fork (see DecoderMode.java).
+ *
+ * SubtitleParser factory backed by a live subtitle transcript. The shim parser emits no
+ * cues (no transcript is available), so transcript subtitles stay inactive.
+ */
+package androidx.media3.exoplayer.text;
+
+import androidx.annotation.Nullable;
+import androidx.media3.common.Format;
+import androidx.media3.common.util.Consumer;
+import androidx.media3.common.util.UnstableApi;
+import androidx.media3.extractor.text.CuesWithTiming;
+import androidx.media3.extractor.text.SubtitleParser;
+
+@UnstableApi
+public final class SubtitleTranscriptParserFactory implements SubtitleParser.Factory {
+
+  private final @Nullable SubtitleTranscript transcript;
+
+  public SubtitleTranscriptParserFactory(@Nullable SubtitleTranscript transcript) {
+    this.transcript = transcript;
+  }
+
+  @Override
+  public boolean supportsFormat(Format format) {
+    return transcript != null;
+  }
+
+  @Override
+  public @Format.CueReplacementBehavior int getCueReplacementBehavior(Format format) {
+    return Format.CUE_REPLACEMENT_BEHAVIOR_MERGE;
+  }
+
+  @Override
+  public SubtitleParser create(Format format) {
+    return new SubtitleParser() {
+      @Override
+      public void parse(
+          byte[] data,
+          int offset,
+          int length,
+          OutputOptions outputOptions,
+          Consumer<CuesWithTiming> output) {
+        // No-op: no transcript available.
+      }
+
+      @Override
+      public @Format.CueReplacementBehavior int getCueReplacementBehavior() {
+        return Format.CUE_REPLACEMENT_BEHAVIOR_MERGE;
+      }
+    };
+  }
+}
+"""
+
 
 def main() -> None:
     media3 = Path(sys.argv[1])
@@ -129,6 +248,18 @@ def main() -> None:
             / "libraries/exoplayer/src/main/java/androidx/media3/exoplayer/text/SubtitleTrackInfo.java",
             SUBTITLE_TRACK_INFO,
             "SubtitleTrackInfo (media3-ass)",
+        )
+        write_new_file(
+            media3_ass
+            / "libraries/common/src/main/java/androidx/media3/common/text/SubtitleContent.java",
+            SUBTITLE_CONTENT,
+            "SubtitleContent (media3-ass)",
+        )
+        write_new_file(
+            media3_ass
+            / "libraries/exoplayer/src/main/java/androidx/media3/exoplayer/text/SubtitleTranscriptParserFactory.java",
+            SUBTITLE_TRANSCRIPT_PARSER_FACTORY,
+            "SubtitleTranscriptParserFactory (media3-ass)",
         )
     # --- MpvPlayer: subtitle-track info, live output, audio passthrough change,
     # PCM capture, end-trim and subtitle-adding APIs used by TV 5.9.3.

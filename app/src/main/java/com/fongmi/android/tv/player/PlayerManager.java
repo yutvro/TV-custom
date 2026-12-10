@@ -47,6 +47,7 @@ import com.fongmi.android.tv.bean.Danmaku;
 import com.fongmi.android.tv.bean.Result;
 import com.fongmi.android.tv.bean.Sub;
 import com.fongmi.android.tv.bean.Track;
+import com.fongmi.android.tv.download.DownloadEligibility;
 import com.fongmi.android.tv.impl.ParseCallback;
 import com.fongmi.android.tv.player.audio.AudioSubtitleTranslation;
 import com.fongmi.android.tv.player.audio.AudioTranslationService;
@@ -125,6 +126,8 @@ public class PlayerManager implements ParseCallback {
     @Nullable private AudioLanguageChoice audioLanguageChoice;
     private PlayerEngine engine;
     private ParseJob parseJob;
+    private String parseFallbackUrl;
+    private Map<String, String> parseFallbackHeaders;
     private PlaySpec spec;
     private Player player;
     private String playbackId;
@@ -1776,6 +1779,8 @@ public class PlayerManager implements ParseCallback {
         stopParse();
         pendingStartPositionMs = startPositionMs;
         this.spec = spec;
+        parseFallbackUrl = result.getRealUrl();
+        parseFallbackHeaders = result.getHeader();
         parseJob = ParseJob.create(this).start(result, useParse);
     }
 
@@ -1922,6 +1927,8 @@ public class PlayerManager implements ParseCallback {
     @Override
     public void onParseSuccess(Map<String, String> headers, String url, String from) {
         parseJob = null;
+        parseFallbackUrl = null;
+        parseFallbackHeaders = null;
         if (!TextUtils.isEmpty(from)) Notify.show(ResUtil.getString(R.string.parse_from, from));
         if (headers != null) headers.remove(HttpHeaders.RANGE);
         if (spec != null) spec.setHeaders(headers);
@@ -1933,7 +1940,22 @@ public class PlayerManager implements ParseCallback {
     @Override
     public void onParseError() {
         parseJob = null;
+        long startPositionMs = pendingStartPositionMs;
         pendingStartPositionMs = C.TIME_UNSET;
+        String fallbackUrl = parseFallbackUrl;
+        Map<String, String> fallbackHeaders = parseFallbackHeaders;
+        parseFallbackUrl = null;
+        parseFallbackHeaders = null;
+        // 解析失败时，如果爬虫给的已经是直链（m3u8 / mp4 等），直接播它：
+        // 外部播放器（OK影视）就是拿这个地址播的，说明地址本身可播，没必要因为
+        // 解析接口失败就报错。非直链 / DRM 仍走原来的解析失败提示。
+        if (spec != null && !TextUtils.isEmpty(fallbackUrl) && spec.getDrm() == null
+                && DownloadEligibility.check(fallbackUrl, spec.getFormat(), false, false) == DownloadEligibility.Result.SUPPORTED) {
+            if (fallbackHeaders != null) spec.setHeaders(fallbackHeaders);
+            spec.setUrl(fallbackUrl);
+            setMediaItem(Constant.TIMEOUT_PLAY, startPositionMs, true);
+            return;
+        }
         callback.onError(ResUtil.getString(R.string.error_play_parse));
     }
 

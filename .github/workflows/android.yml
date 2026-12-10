@@ -1,0 +1,57 @@
+name: Build Android APK
+
+on:
+  push:
+    branches: [main, master, fongmi]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up JDK 21 (JetBrains)
+        uses: actions/setup-java@v4
+        with:
+          distribution: jetbrains
+          java-version: '21'
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+        with:
+          api-level: 37
+          build-tools: 37.0.0
+          platform: 37
+
+      - name: Accept Android SDK licenses
+        run: yes | sdkmanager --licenses
+
+      - name: Generate test signing keystore
+        run: |
+          keytool -genkeypair -v \
+            -keystore test.keystore \
+            -alias testkey \
+            -keyalg RSA -keysize 2048 -validity 3650 \
+            -storepass test1234 -keypass test1234 \
+            -dname "CN=Test, OU=Test, O=Test, L=Test, ST=Test, C=CN"
+          printf 'sdk.dir=%s\nstoreFile=%s/test.keystore\nkeyAlias=testkey\nkeyPassword=test1234\nstorePassword=test1234\n' "$ANDROID_HOME" "$GITHUB_WORKSPACE" > local.properties
+          cat local.properties | sed 's/=.*/=***/'
+
+      - name: Grant execute permission for gradlew
+        run: chmod +x gradlew
+
+      - name: Build leanback debug APK
+        run: ./gradlew :app:assembleLeanbackDebug --stacktrace
+        env:
+          GRADLE_OPTS: -Dorg.gradle.daemon=false
+
+      - name: Upload APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: tv-leanback-debug-apk
+          path: app/build/outputs/apk/leanback/debug/**/*.apk
+          if-no-files-found: error

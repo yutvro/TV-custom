@@ -1090,7 +1090,7 @@ public class VideoActivity extends PlaybackActivity implements Clock.Callback, T
         List<Episode> episodes = mEpisodeAdapter.getItems();
         if (episodes == null || episodes.isEmpty()) return;
         String siteKey = mHistory.getSiteKey();
-        boolean builtin = SiteApi.PUSH.equals(siteKey) && Source.isBuiltin(mVod.getId());
+        boolean builtin = SiteApi.PUSH.equals(siteKey) && Source.isBuiltin(mHistory.getVodId());
         DownloadEpisodeDialog.create().history(mHistory).siteKey(siteKey).flagName(mHistory.getVodFlag()).episodes(episodes).builtin(builtin).reverse(mHistory.isRevSort()).show(this);
     }
 

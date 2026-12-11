@@ -404,7 +404,11 @@ public class History implements Diffable<History> {
     private void applyEpisode(History item, Flag flag, Episode episode) {
         item.copyTo(this);
         setVodFlag(flag.getFlag());
-        setPosition(item.getPosition());
+        // 不要继承同名旧记录的播放位置：新视频第一次打开应从 0 开始。
+        // 之前这里直接复制旧位置，导致从未播过的新视频（只要片名相同，
+        // 如换源、重上架、同名不同剧）一打开就跳到别人看过的位置。
+        // 位置 0 既表示从头播，也让 findEpisode 的循环在首次匹配后停止。
+        setPosition(0);
         setEpisodeUrl(episode.getUrl());
         setVodRemarks(episode.getName());
     }

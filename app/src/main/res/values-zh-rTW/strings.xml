@@ -702,6 +702,12 @@
     <string name="download_unsupported_live">直播不能下載</string>
     <string name="download_unsupported_drm">DRM 加密影片不能下載</string>
     <string name="download_unsupported_format">該格式不支援下載（僅支援 MP4 和 HLS）</string>
+    <string name="download_probing">正在檢測格式…</string>
+    <string name="download_list">下載列表 &gt;</string>
+    <string name="download_all">全部下載</string>
+    <string name="download_batch_start">開始下載 %1$d 集</string>
+    <string name="download_batch_done">已加入 %1$d 集</string>
+    <string name="download_batch_fail">已加入 %1$d 集，%2$d 集解析失敗</string>
     <string name="download_empty">暫無下載</string>
     <string name="download_delete">刪除下載</string>
     <string name="download_resume">繼續下載</string>

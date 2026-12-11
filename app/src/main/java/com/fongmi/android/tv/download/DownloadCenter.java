@@ -17,11 +17,19 @@ import com.fongmi.android.tv.R;
 import com.fongmi.android.tv.bean.Download;
 import com.fongmi.android.tv.bean.Episode;
 import com.fongmi.android.tv.bean.History;
+import com.fongmi.android.tv.download.DownloadEligibility.Probed;
 import com.fongmi.android.tv.setting.DownloadSetting;
 import com.fongmi.android.tv.utils.Notify;
+import com.fongmi.android.tv.utils.ResUtil;
+import com.github.catvod.net.OkHttp;
 import com.github.catvod.utils.Task;
 import com.google.gson.reflect.TypeToken;
 
+import java.io.IOException;
+import java.io.InputStream;
+import java.net.URLDecoder;
+import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
 import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -30,6 +38,8 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicBoolean;
 
 import okhttp3.HttpUrl;
+import okhttp3.Request;
+import okhttp3.Response;
 
 /**
  * 离线下载静态门面，供 UI / 路由层调用。
@@ -99,23 +109,50 @@ public final class DownloadCenter {
      * 这里只能对 resolvedUrl 和 format 做校验，直播 / DRM 由路由层在调本方法前拦住。
      */
     public static void enqueue(Context context, History history, Episode episode, String resolvedUrl, Map<String, String> headers, String format) {
-        if (history == null || episode == null) return;
-        DownloadEligibility.Result result = canDownload(resolvedUrl, format, false, false);
-        if (result != DownloadEligibility.Result.SUPPORTED) {
-            Notify.show(unsupportedString(result));
-            return;
+        enqueueInternal(context, history, episode, resolvedUrl, headers, format, null, true, true, true);
+    }
+
+    /**
+     * 探测后的入队：resolvedUrl 已由 {@link #probe(String, Map)} 判定为可下载，不再走快路径
+     * 的扩展名 / format 校验；探测到的 mime 会持久化到 {@link Download#mimeType}，
+     * App 重启后续传时 {@link OfflineDownloadManager} 仍能用它建正确的 DownloadRequest。
+     */
+    public static void enqueue(Context context, History history, Episode episode, String resolvedUrl, Map<String, String> headers, String format, @Nullable String probedMimeType) {
+        enqueueInternal(context, history, episode, resolvedUrl, headers, format, probedMimeType, false, true, true);
+    }
+
+    /**
+     * 批量下载用的静默入队：调用方（{@link BatchDownloadResolver}）已做过可行性判定
+     * （快路径或探测）和仅 WiFi 检查，这里不再弹任何提示、不再重复检查；
+     * 返回 true 表示已入队，false 表示跳过（已下载 / 已在队中 / 已存在等）。
+     */
+    static boolean enqueueQuiet(Context context, History history, Episode episode, String resolvedUrl, Map<String, String> headers, String format, @Nullable String probedMimeType) {
+        return enqueueInternal(context, history, episode, resolvedUrl, headers, format, probedMimeType, false, false, false);
+    }
+
+    private static boolean enqueueInternal(Context context, History history, Episode episode, String resolvedUrl, Map<String, String> headers, String format, @Nullable String probedMimeType, boolean checkEligibility, boolean checkWifi, boolean notify) {
+        if (history == null || episode == null) return false;
+        if (checkEligibility) {
+            DownloadEligibility.Result result = canDownload(resolvedUrl, format, false, false);
+            if (result != DownloadEligibility.Result.SUPPORTED) {
+                if (notify) Notify.show(unsupportedString(result));
+                return false;
+            }
         }
         String historyKey = history.getKey();
         String episodeUrl = episode.getUrl();
         Download existing = find(historyKey, episodeUrl);
         if (existing != null && existing.isDone()) {
-            Notify.show(R.string.download_exists);
-            return;
+            if (notify) Notify.show(R.string.download_exists);
+            return false;
         }
-        if (isDownloading(historyKey, episodeUrl)) return;
-        if (DownloadSetting.isWifiOnly() && !isWifiConnected(context)) {
-            Notify.show(R.string.download_wifi_only);
-            return;
+        if (isDownloading(historyKey, episodeUrl)) {
+            if (notify) Notify.show(R.string.download_downloading);
+            return false;
+        }
+        if (checkWifi && DownloadSetting.isWifiOnly() && !isWifiConnected(context)) {
+            if (notify) Notify.show(R.string.download_wifi_only);
+            return false;
         }
         Download item = existing != null ? existing : new Download();
         item.setId(downloadId(historyKey, episodeUrl));
@@ -125,6 +162,7 @@ public final class DownloadCenter {
         item.setEpisodeUrl(episodeUrl);
         item.setResolvedUrl(resolvedUrl);
         item.setHeadersJson(headers == null || headers.isEmpty() ? "" : App.gson().toJson(headers));
+        item.setMimeType(probedMimeType);
         item.setLocalPath("");
         item.setTotalBytes(-1);
         item.setDownloadedBytes(0);
@@ -132,7 +170,149 @@ public final class DownloadCenter {
         item.setCreateTime(System.currentTimeMillis());
         item.saveAsync();
         OfflineDownloadManager.enqueue(item);
-        Notify.show(R.string.download_add);
+        if (notify) Notify.show(R.string.download_add);
+        return true;
+    }
+
+    /**
+     * 批量下载入口：只做一次仅 WiFi 检查，解析队列由 {@link BatchDownloadResolver}
+     * 在后台串行跑，Activity 退出也不中断。返回 false 表示未启动（无集 / 仅 WiFi 下无 WiFi /
+     * 已有批量任务在跑），调用方据此决定要不要关对话框。
+     */
+    public static boolean enqueueBatch(Context context, History history, String siteKey, String flagName, List<Episode> episodes, boolean builtin) {
+        if (history == null || episodes == null || episodes.isEmpty()) return false;
+        if (DownloadSetting.isWifiOnly() && !isWifiConnected(context)) {
+            Notify.show(R.string.download_wifi_only);
+            return false;
+        }
+        boolean started = BatchDownloadResolver.start(context.getApplicationContext(), history, siteKey, flagName, new ArrayList<>(episodes), builtin, (added, failed) -> {
+            if (failed > 0) Notify.show(ResUtil.getString(R.string.download_batch_fail, added, failed));
+            else if (added > 0) Notify.show(ResUtil.getString(R.string.download_batch_done, added));
+        });
+        if (started && episodes.size() > 1) Notify.show(ResUtil.getString(R.string.download_batch_start, episodes.size()));
+        if (!started) Notify.show(R.string.download_downloading);
+        return started;
+    }
+
+    /**
+     * 单集下载的探测分支：快路径返回 UNSUPPORTED_FORMAT 时调用（见 VideoActivity.onDownload）。
+     * 先弹“正在检测格式…”，在后台用播放时的 headers 做 HEAD 探测，HEAD 无结论时再用
+     * Range GET 嗅前 1KB；判定可下载则按探测到的 mime 入队，否则弹格式不支持。
+     * 探测放 Task.execute（不要用 executeSerial，避免堵住 Room 写队列）。
+     */
+    public static void probeAndEnqueue(Context context, History history, Episode episode, String resolvedUrl, Map<String, String> headers, String format) {
+        if (history == null || episode == null || TextUtils.isEmpty(resolvedUrl)) return;
+        if (DownloadSetting.isWifiOnly() && !isWifiConnected(context)) {
+            Notify.show(R.string.download_wifi_only);
+            return;
+        }
+        Notify.show(R.string.download_probing);
+        Task.execute(() -> {
+            Probed probed = probe(resolvedUrl, headers);
+            App.post(() -> {
+                if (!probed.allowed) {
+                    Notify.show(R.string.download_unsupported_format);
+                    return;
+                }
+                enqueue(context, history, episode, resolvedUrl, headers, format, probed.mimeType);
+            });
+        });
+    }
+
+    /**
+     * 探测一个直链是否可下载：先 HEAD 读 Content-Type / Content-Disposition，
+     * 头信息无结论（或 HEAD 被拒）时再发 Range: bytes=0-1023 的 GET 嗅前 1KB。
+     * 两次都拿不到结论时放行（mime 为 null），Media3 下不了时会干净地进入 FAILED。
+     * 注意：Range GET 只读前 1024 字节就关闭，服务器忽略 Range 时也不会把整文件下回来。
+     */
+    static Probed probe(String resolvedUrl, Map<String, String> headers) {
+        try {
+            okhttp3.OkHttpClient client = OkHttp.player().newBuilder().build();
+            try (Response head = client.newCall(buildProbeRequest(resolvedUrl, headers, false)).execute()) {
+                if (head.isSuccessful()) {
+                    Probed probed = DownloadEligibility.checkProbed(head.header("Content-Type"), filenameFromDisposition(head.header("Content-Disposition")), null);
+                    if (probed.conclusive) return probed;
+                }
+            } catch (IOException ignored) {
+                // HEAD 被拒或失败，改走 Range GET。
+            }
+            try (Response response = client.newCall(buildProbeRequest(resolvedUrl, headers, true)).execute()) {
+                if (!response.isSuccessful() && response.code() != 206) return Probed.inconclusive();
+                byte[] firstBytes = readFirstBytes(response);
+                return DownloadEligibility.checkProbed(response.header("Content-Type"), filenameFromDisposition(response.header("Content-Disposition")), firstBytes);
+            } catch (IOException ignored) {
+                return Probed.inconclusive();
+            }
+        } catch (Exception e) {
+            return Probed.inconclusive();
+        }
+    }
+
+    private static Request buildProbeRequest(String resolvedUrl, Map<String, String> headers, boolean range) {
+        Request.Builder builder = new Request.Builder().url(resolvedUrl);
+        if (range) builder.header("Range", "bytes=0-1023");
+        else builder.head();
+        if (headers != null) {
+            for (Map.Entry<String, String> entry : headers.entrySet()) {
+                // 不覆盖探测自己加的 Range 头。
+                if (range && "Range".equalsIgnoreCase(entry.getKey())) continue;
+                builder.header(entry.getKey(), entry.getValue());
+            }
+        }
+        return builder.build();
+    }
+
+    /** 最多读 1024 字节，读完即关；body 为空返回空数组。 */
+    private static byte[] readFirstBytes(Response response) {
+        if (response.body() == null) return new byte[0];
+        try (InputStream in = response.body().byteStream()) {
+            byte[] buffer = new byte[1024];
+            int read = 0;
+            while (read < buffer.length) {
+                int n = in.read(buffer, read, buffer.length - read);
+                if (n < 0) break;
+                read += n;
+            }
+            if (read == buffer.length) return buffer;
+            byte[] result = new byte[read];
+            System.arraycopy(buffer, 0, result, 0, read);
+            return result;
+        } catch (IOException e) {
+            return new byte[0];
+        }
+    }
+
+    /** 从 Content-Disposition 里取 filename（支持 filename= / filename="…" / filename*=UTF-8''…）。 */
+    @Nullable
+    private static String filenameFromDisposition(@Nullable String disposition) {
+        if (TextUtils.isEmpty(disposition)) return null;
+        try {
+            int star = indexOfIgnoreCase(disposition, "filename*=");
+            if (star >= 0) {
+                String value = disposition.substring(star + "filename*=".length()).trim();
+                int charsetEnd = value.indexOf("''");
+                if (charsetEnd >= 0) value = value.substring(charsetEnd + 2);
+                return stripQuotes(URLDecoder.decode(value, StandardCharsets.UTF_8.name()));
+            }
+            int plain = indexOfIgnoreCase(disposition, "filename=");
+            if (plain >= 0) {
+                String value = disposition.substring(plain + "filename=".length()).trim();
+                int end = value.indexOf(';');
+                if (end >= 0) value = value.substring(0, end).trim();
+                return stripQuotes(value);
+            }
+        } catch (Exception ignored) {
+        }
+        return null;
+    }
+
+    private static int indexOfIgnoreCase(String text, String keyword) {
+        return text.toLowerCase().indexOf(keyword.toLowerCase());
+    }
+
+    private static String stripQuotes(String value) {
+        if (value.length() >= 2 && value.startsWith("\"") && value.endsWith("\"")) return value.substring(1, value.length() - 1);
+        return value;
     }
 
     /** 暂停：Media3 侧 stopReason 置 1，同时把 Room 行乐观地置 PAUSED（listener 随后会再同步一次）。 */

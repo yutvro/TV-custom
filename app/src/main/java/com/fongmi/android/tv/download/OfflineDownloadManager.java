@@ -177,13 +177,16 @@ public final class OfflineDownloadManager {
 
     private static DownloadRequest buildRequest(Download item) {
         String resolvedUrl = item.getResolvedUrl();
+        String mimeType = item.getMimeType();
         DownloadRequest.Builder builder = new DownloadRequest.Builder(item.getId(), Uri.parse(resolvedUrl));
-        if (DownloadEligibility.isHls(resolvedUrl, null)) {
+        if (DownloadEligibility.isHls(resolvedUrl, mimeType)) {
             builder.setMimeType(MimeTypes.APPLICATION_M3U8);
             // 注意：DownloadRequest 文档要求 HLS / DASH / SmoothStreaming 的 customCacheKey 必须为 null，
             // 分片按各自 URI 索引；只有 progressive 下载才用 resolvedUrl 做缓存键。
         } else {
-            if (resolvedUrl.toLowerCase().contains(".mp4")) builder.setMimeType(MimeTypes.VIDEO_MP4);
+            // 探测到的 mime 优先（无扩展名的直链靠它）；否则沿用旧的 URL 扩展名推断。
+            if (!TextUtils.isEmpty(mimeType) && mimeType.startsWith("video/")) builder.setMimeType(mimeType);
+            else if (resolvedUrl.toLowerCase().contains(".mp4")) builder.setMimeType(MimeTypes.VIDEO_MP4);
             builder.setCustomCacheKey(resolvedUrl);
         }
         builder.setData(buildRequestData(item));

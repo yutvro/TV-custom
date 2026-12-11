@@ -739,6 +739,12 @@
     <string name="download_unsupported_live">Live streams cannot be downloaded</string>
     <string name="download_unsupported_drm">DRM-protected videos cannot be downloaded</string>
     <string name="download_unsupported_format">This format cannot be downloaded (MP4 and HLS only)</string>
+    <string name="download_probing">Detecting format…</string>
+    <string name="download_list">Downloads &gt;</string>
+    <string name="download_all">Download all</string>
+    <string name="download_batch_start">Downloading %1$d episodes</string>
+    <string name="download_batch_done">Added %1$d episodes</string>
+    <string name="download_batch_fail">Added %1$d episodes, %2$d failed to resolve</string>
     <string name="download_empty">No downloads yet</string>
     <string name="download_delete">Delete download</string>
     <string name="download_resume">Resume</string>

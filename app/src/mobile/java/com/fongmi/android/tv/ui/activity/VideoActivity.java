@@ -78,6 +78,7 @@ import com.fongmi.android.tv.playback.vod.VodPlayRequest;
 import com.fongmi.android.tv.playback.vod.VodPlaybackController;
 import com.fongmi.android.tv.playback.vod.VodPlaybackHost;
 import com.fongmi.android.tv.playback.vod.VodPlaybackMedia;
+import com.fongmi.android.tv.player.extractor.Source;
 import com.fongmi.android.tv.player.media.MediaItemFactory;
 import com.fongmi.android.tv.player.media.PlaySpec;
 import com.fongmi.android.tv.service.PlaybackService;
@@ -99,6 +100,7 @@ import com.fongmi.android.tv.ui.dialog.ControlDialog;
 import com.fongmi.android.tv.ui.dialog.DanmakuDialog;
 import com.fongmi.android.tv.ui.dialog.DecoderSettingDialog;
 import com.fongmi.android.tv.ui.dialog.EditionDialog;
+import com.fongmi.android.tv.ui.dialog.DownloadEpisodeDialog;
 import com.fongmi.android.tv.ui.dialog.EpisodeGridDialog;
 import com.fongmi.android.tv.ui.dialog.EpisodeListDialog;
 import com.fongmi.android.tv.ui.dialog.InfoDialog;
@@ -378,6 +380,7 @@ public class VideoActivity extends PlaybackActivity implements Clock.Callback, T
         mBinding.actor.setOnClickListener(view -> onActor());
         mBinding.content.setOnClickListener(view -> onContent());
         mBinding.reverse.setOnClickListener(view -> onReverse());
+        mBinding.download.setOnClickListener(view -> onDownloadEpisodes());
         mBinding.director.setOnClickListener(view -> onDirector());
         mBinding.name.setOnLongClickListener(view -> onChange());
         mBinding.content.setOnLongClickListener(view -> onCopy());
@@ -1068,11 +1071,27 @@ public class VideoActivity extends PlaybackActivity implements Clock.Callback, T
         String format = quality == null ? null : quality.getFormat();
         boolean hasDrm = quality != null && quality.getDrm() != null;
         DownloadEligibility.Result eligible = DownloadCenter.canDownload(resolvedUrl, format, hasDrm, isLivePlayback());
+        if (eligible == DownloadEligibility.Result.UNSUPPORTED_FORMAT) {
+            // 快路径认不出来（夸克等网盘源的直链无扩展名、format 为空）时走后台探测，
+            // 探测到是 MP4 / HLS 再入队，探测不到也不是已知不可下的格式时也放行。
+            DownloadCenter.probeAndEnqueue(this, mHistory, episode, resolvedUrl, player().getHeaders(), format);
+            return;
+        }
         if (eligible != DownloadEligibility.Result.SUPPORTED) {
             Notify.show(unsupportedDownloadString(eligible));
             return;
         }
         DownloadCenter.enqueue(this, mHistory, episode, resolvedUrl, player().getHeaders(), format);
+    }
+
+    /** 详情页“下载 >”入口：打开下载选集面板，点一集下载一集，也可全部下载。 */
+    private void onDownloadEpisodes() {
+        if (mHistory == null || mVod == null) return;
+        List<Episode> episodes = mEpisodeAdapter.getItems();
+        if (episodes == null || episodes.isEmpty()) return;
+        String siteKey = mHistory.getSiteKey();
+        boolean builtin = SiteApi.PUSH.equals(siteKey) && Source.isBuiltin(mVod.getId());
+        DownloadEpisodeDialog.create().history(mHistory).siteKey(siteKey).flagName(mHistory.getVodFlag()).episodes(episodes).builtin(builtin).reverse(mHistory.isRevSort()).show(this);
     }
 
     private int unsupportedDownloadString(DownloadEligibility.Result result) {

@@ -61,6 +61,9 @@ public class Download implements Diffable<Download> {
     /** 下载时用的请求头，JSON 形式保存 */
     @SerializedName("headersJson")
     private String headersJson;
+    /** 探测到的 mime（如 video/mp4、application/vnd.apple.mpegurl），v38 新增；为空时按 URL 推断 */
+    @SerializedName("mimeType")
+    private String mimeType;
     /** v1 留空：Media3 缓存管理，不对应单个普通文件 */
     @SerializedName("localPath")
     private String localPath;
@@ -207,6 +210,14 @@ public class Download implements Diffable<Download> {
 
     public void setHeadersJson(String headersJson) {
         this.headersJson = headersJson;
+    }
+
+    public String getMimeType() {
+        return mimeType == null ? "" : mimeType;
+    }
+
+    public void setMimeType(String mimeType) {
+        this.mimeType = mimeType;
     }
 
     public String getLocalPath() {

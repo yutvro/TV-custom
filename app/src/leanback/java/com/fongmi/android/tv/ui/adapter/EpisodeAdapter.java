@@ -33,6 +33,10 @@ public class EpisodeAdapter extends RecyclerView.Adapter<EpisodeAdapter.ViewHold
         notifyDataSetChanged();
     }
 
+    public List<Episode> getItems() {
+        return mItems;
+    }
+
     public void clear() {
         mItems.clear();
         notifyDataSetChanged();

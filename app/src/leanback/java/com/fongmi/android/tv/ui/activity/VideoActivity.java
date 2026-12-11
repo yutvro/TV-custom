@@ -47,8 +47,6 @@ import com.fongmi.android.tv.bean.Sub;
 import com.fongmi.android.tv.bean.Vod;
 import com.fongmi.android.tv.databinding.ActivityVideoBinding;
 import com.fongmi.android.tv.db.AppDatabase;
-import com.fongmi.android.tv.download.DownloadCenter;
-import com.fongmi.android.tv.download.DownloadEligibility;
 import com.fongmi.android.tv.event.RefreshEvent;
 import com.fongmi.android.tv.impl.CustomTarget;
 import com.fongmi.android.tv.model.VideoViewModel;
@@ -62,6 +60,7 @@ import com.fongmi.android.tv.playback.vod.VodPlayRequest;
 import com.fongmi.android.tv.playback.vod.VodPlaybackController;
 import com.fongmi.android.tv.playback.vod.VodPlaybackHost;
 import com.fongmi.android.tv.playback.vod.VodPlaybackMedia;
+import com.fongmi.android.tv.player.extractor.Source;
 import com.fongmi.android.tv.player.media.MediaItemFactory;
 import com.fongmi.android.tv.player.media.PlaySpec;
 import com.fongmi.android.tv.service.PlaybackService;
@@ -79,6 +78,7 @@ import com.fongmi.android.tv.ui.dialog.ChapterDialog;
 import com.fongmi.android.tv.ui.dialog.ContentDialog;
 import com.fongmi.android.tv.ui.dialog.DanmakuDialog;
 import com.fongmi.android.tv.ui.dialog.DecoderSettingDialog;
+import com.fongmi.android.tv.ui.dialog.DownloadEpisodeDialog;
 import com.fongmi.android.tv.ui.dialog.EditionDialog;
 import com.fongmi.android.tv.ui.dialog.ParseDialog;
 import com.fongmi.android.tv.ui.dialog.PlayerEngineDialog;
@@ -337,7 +337,7 @@ public class VideoActivity extends PlaybackActivity implements VodPlaybackHost, 
     @SuppressLint("ClickableViewAccessibility")
     protected void initEvent() {
         mBinding.keep.setOnClickListener(view -> onKeep());
-        mBinding.download.setOnClickListener(view -> onDownload());
+        mBinding.download.setOnClickListener(view -> onDownloadEpisodes());
         mBinding.video.setOnClickListener(view -> onVideo());
         mBinding.change.setOnClickListener(view -> onChange());
         mBinding.content.setOnClickListener(view -> onContent());
@@ -992,57 +992,16 @@ public class VideoActivity extends PlaybackActivity implements VodPlaybackHost, 
     }
 
     /**
-     * 下载当前集：只能用解析后的直链（PlayerManager.getUrl()）入队，episodeUrl 本身不是直链，
-     * 没解析出来时只提示、不入队。DRM / 直播由调用方先拦住（enqueue 签名里没有这两个参数）。
+     * 详情页下载按钮：打开下载选集面板，点一集下载一集，也可全部下载。
+     * 单集下载（播控条）仍在 mobile 端保留；TV 端没有播控条下载按钮，当前集也在面板里可点。
      */
-    private void onDownload() {
+    private void onDownloadEpisodes() {
         if (mHistory == null || mVod == null) return;
-        Episode episode = mVod.getCurrentEpisode();
-        if (episode == null) episode = mHistory.getEpisode();
-        if (episode == null) return;
-        String historyKey = getHistoryKey();
-        if (DownloadCenter.isDownloaded(historyKey, episode.getUrl())) {
-            Notify.show(R.string.download_exists);
-            return;
-        }
-        if (DownloadCenter.isDownloading(historyKey, episode.getUrl())) {
-            Notify.show(R.string.download_downloading);
-            return;
-        }
-        // 正在播的不是这集时直链还没解析好（切集解析中途拿到的会是上一集的直链），不入队。
-        if (!mVod.isEpisodePlaying(episode)) {
-            Notify.show(R.string.download_unsupported);
-            return;
-        }
-        String resolvedUrl = player().getUrl();
-        if (TextUtils.isEmpty(resolvedUrl)) {
-            Notify.show(R.string.download_unsupported);
-            return;
-        }
-        Result quality = mVod.getQuality();
-        String format = quality == null ? null : quality.getFormat();
-        boolean hasDrm = quality != null && quality.getDrm() != null;
-        DownloadEligibility.Result eligible = DownloadCenter.canDownload(resolvedUrl, format, hasDrm, isLivePlayback());
-        if (eligible != DownloadEligibility.Result.SUPPORTED) {
-            Notify.show(unsupportedDownloadString(eligible));
-            return;
-        }
-        DownloadCenter.enqueue(this, mHistory, episode, resolvedUrl, player().getHeaders(), format);
-    }
-
-    private int unsupportedDownloadString(DownloadEligibility.Result result) {
-        switch (result) {
-            case LIVE:
-                return R.string.download_unsupported_live;
-            case DRM:
-                return R.string.download_unsupported_drm;
-            case UNSUPPORTED_FORMAT:
-                return R.string.download_unsupported_format;
-            case EMPTY_URL:
-            case UNSUPPORTED_SCHEME:
-            default:
-                return R.string.download_unsupported;
-        }
+        List<Episode> episodes = mEpisodeAdapter.getItems();
+        if (episodes == null || episodes.isEmpty()) return;
+        String siteKey = mHistory.getSiteKey();
+        boolean builtin = SiteApi.PUSH.equals(siteKey) && Source.isBuiltin(mVod.getId());
+        DownloadEpisodeDialog.create().history(mHistory).siteKey(siteKey).flagName(mHistory.getVodFlag()).episodes(episodes).builtin(builtin).show(this);
     }
 
     private void onVideo() {

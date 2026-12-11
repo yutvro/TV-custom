@@ -1958,6 +1958,17 @@ public class PlayerManager implements ParseCallback {
             setMediaItem(Constant.TIMEOUT_PLAY, startPositionMs, true);
             return;
         }
+        // 最后兜底：解析失败了，但爬虫给了个 http(s) 地址（比如视频页地址、无扩展名的
+        // 直链、需要解析服务的接口地址），也直接拿去播——OK影视就是这么做的。
+        // 最坏情况是播放器报 Container Unsupported，跟现在报解析失败没区别；
+        // 一旦地址本身可播，就能直接播出来。DRM 地址不走这条路。
+        if (spec != null && !TextUtils.isEmpty(fallbackUrl) && spec.getDrm() == null
+                && (fallbackUrl.startsWith("http://") || fallbackUrl.startsWith("https://"))) {
+            if (fallbackHeaders != null) spec.setHeaders(fallbackHeaders);
+            spec.setUrl(fallbackUrl);
+            setMediaItem(Constant.TIMEOUT_PLAY, startPositionMs, true);
+            return;
+        }
         callback.onError(ResUtil.getString(R.string.error_play_parse));
     }
 

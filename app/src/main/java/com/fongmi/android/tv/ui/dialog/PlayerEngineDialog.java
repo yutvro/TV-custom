@@ -15,9 +15,9 @@ import androidx.viewbinding.ViewBinding;
 import com.fongmi.android.tv.databinding.DialogPlayerEngineBinding;
 import com.fongmi.android.tv.playback.PlaybackAction;
 import com.fongmi.android.tv.player.PlayerManager;
+import com.fongmi.android.tv.player.ijk.IjkPlayerEngine;
 import com.fongmi.android.tv.setting.PlayerSetting;
 import com.fongmi.android.tv.ui.activity.PlaybackActivity;
-import com.github.catvod.utils.RuntimeModule;
 
 public final class PlayerEngineDialog extends BaseBottomSheetDialog {
 
@@ -53,11 +53,16 @@ public final class PlayerEngineDialog extends BaseBottomSheetDialog {
         this.player = player;
         if (player == null) return;
         int engine = PlaybackAction.getEngine(player);
-        boolean mpv = RuntimeModule.MPV.isInstalled();
-        binding.mpv.setVisibility(mpv ? View.VISIBLE : View.GONE);
+        boolean ijk = IjkPlayerEngine.isAvailable();
+        binding.mpv.setVisibility(View.VISIBLE);
+        binding.system.setVisibility(View.VISIBLE);
+        binding.ijk.setVisibility(ijk ? View.VISIBLE : View.GONE);
         binding.exo.setSelected(engine == PlayerSetting.ENGINE_EXO);
-        binding.mpv.setSelected(mpv && engine == PlayerSetting.ENGINE_MPV);
-        (binding.mpv.isSelected() ? binding.mpv : binding.exo).requestFocus();
+        binding.mpv.setSelected(engine == PlayerSetting.ENGINE_MPV);
+        binding.system.setSelected(engine == PlayerSetting.ENGINE_SYSTEM);
+        binding.ijk.setSelected(ijk && engine == PlayerSetting.ENGINE_IJK);
+        View selected = binding.ijk.isSelected() ? binding.ijk : binding.system.isSelected() ? binding.system : binding.mpv.isSelected() ? binding.mpv : binding.exo;
+        selected.requestFocus();
     }
 
     @Override
@@ -66,6 +71,8 @@ public final class PlayerEngineDialog extends BaseBottomSheetDialog {
         binding.other.setOnClickListener(this::selectOther);
         binding.exo.setOnClickListener(view -> selectEngine(PlayerSetting.ENGINE_EXO));
         binding.mpv.setOnClickListener(view -> selectEngine(PlayerSetting.ENGINE_MPV));
+        binding.system.setOnClickListener(view -> selectEngine(PlayerSetting.ENGINE_SYSTEM));
+        binding.ijk.setOnClickListener(view -> selectEngine(PlayerSetting.ENGINE_IJK));
     }
 
     private void selectDebug(View view) {

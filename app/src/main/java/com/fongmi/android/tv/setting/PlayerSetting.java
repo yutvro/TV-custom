@@ -8,13 +8,15 @@ import androidx.annotation.Nullable;
 import androidx.media3.common.C;
 import androidx.media3.common.DecoderMode;
 
+import com.fongmi.android.tv.player.ijk.IjkPlayerEngine;
 import com.github.catvod.utils.Prefers;
-import com.github.catvod.utils.RuntimeModule;
 
 public class PlayerSetting {
 
     public static final int ENGINE_EXO = 0;
     public static final int ENGINE_MPV = 1;
+    public static final int ENGINE_SYSTEM = 2;
+    public static final int ENGINE_IJK = 3;
     public static final int MIN_SCALE = 0;
     public static final int MAX_SCALE = 2;
     private static final int MIN_SIZE = 0;
@@ -29,11 +31,11 @@ public class PlayerSetting {
     }
 
     public static int getEngineCount() {
-        return RuntimeModule.MPV.isInstalled() ? ENGINE_MPV + 1 : ENGINE_EXO + 1;
+        return IjkPlayerEngine.isAvailable() ? ENGINE_IJK + 1 : ENGINE_SYSTEM + 1;
     }
 
     public static void putEngine(int engine) {
-        Prefers.put("player_engine", Math.clamp(engine, ENGINE_EXO, ENGINE_MPV));
+        Prefers.put("player_engine", Math.clamp(engine, ENGINE_EXO, ENGINE_IJK));
         if (isExo() && OutputSetting.isTunnel()) OutputSetting.putRender(OutputSetting.RENDER_SURFACE);
     }
 
@@ -43,6 +45,24 @@ public class PlayerSetting {
 
     public static boolean isMpv() {
         return getEngine() == ENGINE_MPV;
+    }
+
+    public static boolean isSystem() {
+        return getEngine() == ENGINE_SYSTEM;
+    }
+
+    public static boolean isIjk() {
+        return getEngine() == ENGINE_IJK;
+    }
+
+    /** Display name for logs / remote API, indexed by the ENGINE_* constants. */
+    public static String getEngineName(int engine) {
+        return switch (engine) {
+            case ENGINE_MPV -> "mpv";
+            case ENGINE_SYSTEM -> "System";
+            case ENGINE_IJK -> "IJK";
+            default -> "ExoPlayer";
+        };
     }
 
     public static DecoderMode getDecoderMode(int engine, @C.TrackType int trackType) {

@@ -59,13 +59,13 @@ import com.fongmi.android.tv.player.engine.PlayerEngineFactory;
 import com.fongmi.android.tv.player.exo.ExoCommand;
 import com.fongmi.android.tv.player.exo.ExoMediaSourceFactory;
 import com.fongmi.android.tv.player.exo.ExoPlayerEngine;
+import com.fongmi.android.tv.player.ijk.IjkPlayerEngine;
 import com.fongmi.android.tv.player.media.ConcatenatingUrl;
 import com.fongmi.android.tv.player.media.MediaItemFactory;
 import com.fongmi.android.tv.player.media.PlaySpec;
 import com.fongmi.android.tv.player.mpv.MpvPlayerEngine;
 import com.fongmi.android.tv.player.mpv.MpvScriptSession;
 import com.fongmi.android.tv.player.mpv.MpvScripts;
-import com.fongmi.android.tv.player.mpv.MpvUtil;
 import com.fongmi.android.tv.player.parse.ParseJob;
 import com.fongmi.android.tv.player.subtitle.LiveBitmapSubtitleOcr;
 import com.fongmi.android.tv.player.subtitle.LiveSubtitleTranslation;
@@ -479,11 +479,17 @@ public class PlayerManager implements ParseCallback {
     }
 
     public int getEngine() {
-        return isMpvEngine() ? PlayerSetting.ENGINE_MPV : PlayerSetting.ENGINE_EXO;
+        if (engine == null) return PlayerSetting.ENGINE_EXO;
+        return switch (engine.getType()) {
+            case EXO -> PlayerSetting.ENGINE_EXO;
+            case MPV -> PlayerSetting.ENGINE_MPV;
+            case SYSTEM -> PlayerSetting.ENGINE_SYSTEM;
+            case IJK -> PlayerSetting.ENGINE_IJK;
+        };
     }
 
     public void setEngine(int targetEngine) {
-        if (targetEngine == PlayerSetting.ENGINE_MPV && !MpvUtil.checkInstalled()) return;
+        if (targetEngine == PlayerSetting.ENGINE_IJK && !IjkPlayerEngine.isAvailable()) return;
         PlayerSetting.putEngine(targetEngine);
         if (isEmpty() || PlayerEngineFactory.matches(engine, spec)) return;
         restartCurrent();
@@ -1500,10 +1506,6 @@ public class PlayerManager implements ParseCallback {
 
     public void previewAudioSetting(boolean original) {
         effects.previewAudioSetting(original);
-    }
-
-    private boolean isMpvEngine() {
-        return engine != null && engine.getType() == PlayerEngine.Type.MPV;
     }
 
     public void play() {
